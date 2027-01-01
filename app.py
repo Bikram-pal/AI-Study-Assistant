@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from rag import document_store
 
 import os
+import re
 
 load_dotenv()
 
@@ -70,7 +71,6 @@ def upload_file():
 def ask_ai():
 
     data = request.get_json() or {}
-
     question = data.get("question", "").strip()
 
     if not question:
@@ -80,44 +80,112 @@ def ask_ai():
 
     results = document_store.search(
         question,
-        top_k=3
+        top_k=5
     )
 
     if not results:
         return jsonify({
-            "error": "Upload a readable PDF first."
+            "error": "No relevant study material found."
         }), 400
 
-    context = "\n\n".join(
-      f"Source: {item['filename']}\n"
-      f"{item['text'][:1800]}"
-      for item in results
+    # Detect exercise number.
+    exercise_match = re.search(
+        r"\b(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
+        question,
+        re.IGNORECASE
     )
 
-    context = context[:6000]
+    if not exercise_match:
+        exercise_match = re.search(
+            r"\b(\d+\.\d+)\b",
+            question
+        )
+
+    exercise_number = (
+        exercise_match.group(1)
+        if exercise_match else None
+    )
+
+    # For exercise questions, select chunks containing
+    # an exercise heading, not merely a reference to it.
+    if exercise_number:
+
+        heading_pattern = re.compile(
+            r"(?<!\d)"
+            + re.escape(exercise_number)
+            + r"\s*[.,]",
+            re.IGNORECASE
+        )
+
+        exact_results = [
+            item for item in results
+            if heading_pattern.search(item["text"])
+        ]
+
+        if not exact_results:
+
+            return jsonify({
+                "error": (
+                    f"The heading for Exercise {exercise_number} "
+                    "was not found in the retrieved passages."
+                )
+            }), 404
+
+        # Use only the exact exercise passage.
+        results = exact_results[:2]
+
+    # Build a compact context.
+    context_parts = []
+
+    for item in results:
+
+        context_parts.append(
+            f"""
+DOCUMENT: {item['filename']}
+PDF PAGE: {item['page']}
+
+EXTRACTED TEXT:
+{item['text'][:2500]}
+"""
+        )
+
+    context = "\n\n".join(context_parts)
 
     prompt = f"""
-You are an expert AI Study Assistant.
+You are an expert Database Management Systems tutor.
 
-Answer the student's question using the supplied
-study material.
+Answer the student's question using the supplied PDF text.
 
-Rules:
-1. Explain in simple language.
-2. Give step-by-step solutions.
-3. Include examples where useful.
-4. Do not invent facts.
-5. If information is missing, say so.
-6. Mention which document supports the answer.
+Instructions:
+1. Read the complete supplied exercise carefully.
+2. Solve the exact exercise asked.
+3. Show the reasoning step by step.
+4. Calculate candidate keys using attribute closures.
+5. Explain 2NF and 3NF decomposition clearly.
+6. Do not invent functional dependencies.
+7. Distinguish assumptions from dependencies explicitly stated.
+8. Do not say the exercise is missing when its statement is supplied.
+9. Include the source document and PDF page in your answer.
 
 STUDY MATERIAL:
+
 {context}
 
 STUDENT QUESTION:
+
 {question}
+
+Give a complete, clearly structured academic answer.
 """
 
     try:
+
+        print("\n========== GROQ REQUEST ==========")
+        print("Question:", question)
+        print("Exercise:", exercise_number)
+        print("Selected passages:", len(results))
+        print("Context characters:", len(context))
+        print("==================================\n")
 
         completion = client.chat.completions.create(
             model="openai/gpt-oss-20b",
@@ -125,8 +193,8 @@ STUDENT QUESTION:
                 {
                     "role": "system",
                     "content": (
-                        "You are a helpful academic tutor. "
-                        "Use the provided context carefully."
+                        "You are a precise and helpful DBMS tutor. "
+                        "Provide complete academic explanations."
                     )
                 },
                 {
@@ -134,11 +202,39 @@ STUDENT QUESTION:
                     "content": prompt
                 }
             ],
-            temperature=0.5,
-            max_completion_tokens=1000
+            temperature=0.3,
+            max_completion_tokens=3000
         )
 
-        answer = completion.choices[0].message.content
+        choice = completion.choices[0]
+        answer = choice.message.content or ""
+
+        print("\n========== GROQ RESPONSE DEBUG ==========")
+        print("Finish reason:", choice.finish_reason)
+        print("Response content:", repr(answer))
+        print("=========================================\n")
+
+        if not answer.strip():
+
+            return jsonify({
+                "error": (
+                    "Groq returned an empty answer. "
+                    "Finish reason: "
+                    + str(choice.finish_reason)
+                )
+            }), 502
+
+        source_details = []
+
+        for item in results:
+
+            source = {
+                "filename": item["filename"],
+                "page": item["page"]
+            }
+
+            if source not in source_details:
+                source_details.append(source)
 
         sources = list(dict.fromkeys(
             item["filename"] for item in results
@@ -146,10 +242,13 @@ STUDENT QUESTION:
 
         return jsonify({
             "answer": answer,
-            "sources": sources
+            "sources": sources,
+            "source_details": source_details
         })
 
     except Exception as error:
+
+        print("GROQ ERROR:", repr(error))
 
         return jsonify({
             "error": f"AI request failed: {str(error)}"
@@ -157,6 +256,7 @@ STUDENT QUESTION:
 
 
 if __name__ == "__main__":
+
     app.run(
         debug=True,
         port=5000

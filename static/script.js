@@ -5,8 +5,13 @@ function showPage(pageId) {
         page.classList.remove("active");
     });
 
-    document.getElementById(pageId).classList.add("active");
+    const selectedPage = document.getElementById(pageId);
+
+    if (selectedPage) {
+        selectedPage.classList.add("active");
+    }
 }
+
 
 async function uploadPDF() {
 
@@ -37,7 +42,7 @@ async function uploadPDF() {
         const data = await response.json();
 
         if (!response.ok) {
-            throw new Error(data.error);
+            throw new Error(data.error || "Upload failed.");
         }
 
         data.uploaded.forEach(file => {
@@ -58,16 +63,18 @@ async function uploadPDF() {
 
     } catch (error) {
 
-        status.textContent = error.message;
+        status.textContent = "Upload error: " + error.message;
 
     }
 }
+
 
 async function askAI() {
 
     const questionInput = document.getElementById("question");
     const chatBox = document.getElementById("chatBox");
     const status = document.getElementById("aiStatus");
+    const askButton = document.getElementById("askButton");
 
     const question = questionInput.value.trim();
 
@@ -76,16 +83,24 @@ async function askAI() {
         return;
     }
 
+    // Display the user's question.
     const userMessage = document.createElement("p");
+    userMessage.className = "user-message";
     userMessage.textContent = "You: " + question;
+
     chatBox.appendChild(userMessage);
 
     questionInput.value = "";
-    status.textContent = "Searching your documents and asking AI...";
+    status.textContent = "Searching documents and generating answer...";
+
+    if (askButton) {
+        askButton.disabled = true;
+    }
 
     try {
 
         const response = await fetch("/ask", {
+
             method: "POST",
 
             headers: {
@@ -95,35 +110,79 @@ async function askAI() {
             body: JSON.stringify({
                 question: question
             })
+
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-            throw new Error(data.error);
+            throw new Error(data.error || "AI request failed.");
         }
 
+        // Check for empty AI responses.
+        if (!data.answer || !data.answer.trim()) {
+            throw new Error(
+                "Groq returned an empty answer. Check the Flask terminal for details."
+            );
+        }
+
+        // Create AI response.
         const answer = document.createElement("div");
         answer.className = "ai-message";
 
         const heading = document.createElement("b");
-        heading.textContent = "AI Assistant";
+        heading.textContent = "🤖 AI Assistant";
 
         const content = document.createElement("p");
         content.textContent = data.answer;
 
-        const sources = document.createElement("small");
-        sources.textContent =
-            "Sources: " + data.sources.join(", ");
+        answer.append(heading, content);
 
-        answer.append(heading, content, sources);
+        // Display detailed PDF sources.
+        const sources = document.createElement("small");
+
+        if (
+            data.source_details &&
+            data.source_details.length > 0
+        ) {
+
+            sources.textContent =
+                "Sources: " +
+                data.source_details.map(source =>
+                    `${source.filename} (PDF page ${source.page})`
+                ).join(", ");
+
+        } else if (
+            data.sources &&
+            data.sources.length > 0
+        ) {
+
+            sources.textContent =
+                "Sources: " + data.sources.join(", ");
+
+        } else {
+
+            sources.textContent = "No source references available.";
+
+        }
+
+        answer.appendChild(sources);
+
         chatBox.appendChild(answer);
 
         status.textContent = "";
 
     } catch (error) {
 
-        status.textContent = error.message;
+        status.textContent = "Error: " + error.message;
+
+    } finally {
+
+        if (askButton) {
+            askButton.disabled = false;
+        }
+
+        chatBox.scrollTop = chatBox.scrollHeight;
 
     }
 }
