@@ -1,30 +1,71 @@
-
 * {
+    box-sizing: border-box;
     margin: 0;
     padding: 0;
-    box-sizing: border-box;
 }
 
 body {
-    font-family: Arial, sans-serif;
+    font-family: "Segoe UI", Arial, sans-serif;
     background: #f4f6fb;
-    color: #222;
+    color: #263247;
+    min-height: 100vh;
 }
+
+button,
+input,
+textarea {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+    border: none;
+    border-radius: 8px;
+    padding: 11px 18px;
+    background: #5367e8;
+    color: white;
+    font-weight: 600;
+    transition: 0.2s ease;
+}
+
+button:hover {
+    background: #4053ce;
+}
+
+button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+
+/* ==========================================
+   MAIN LAYOUT
+   ========================================== */
 
 .container {
     display: flex;
     min-height: 100vh;
+    width: 100%;
 }
+
+
+/* ==========================================
+   SIDEBAR
+   ========================================== */
 
 .sidebar {
     width: 250px;
-    background: #172033;
+    min-width: 250px;
+    background: #17213a;
     color: white;
-    padding: 25px;
+    padding: 30px 18px;
+    min-height: 100vh;
 }
 
 .sidebar h2 {
-    margin-bottom: 35px;
+    font-size: 25px;
+    margin-bottom: 40px;
+    padding-left: 8px;
 }
 
 .sidebar nav {
@@ -33,83 +74,365 @@ body {
     gap: 12px;
 }
 
-button {
-    padding: 12px;
-    border: none;
-    border-radius: 7px;
-    background: #3867ed;
-    color: white;
-    cursor: pointer;
-}
-
-.sidebar button {
+.sidebar nav button {
     text-align: left;
+    background: transparent;
+    color: #dce3f5;
+    padding: 14px 16px;
+    border-radius: 9px;
+    font-size: 15px;
 }
 
-button:hover {
-    background: #254bc0;
+.sidebar nav button:hover {
+    background: #303e61;
+    color: white;
 }
+
+
+/* ==========================================
+   MAIN CONTENT
+   ========================================== */
 
 .main-content {
     flex: 1;
-    padding: 45px;
+    min-width: 0;
+    padding: 40px;
 }
 
 .page {
     display: none;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
 }
 
 .page.active {
     display: block;
 }
 
-h1 {
+.page h1 {
+    font-size: 30px;
     margin-bottom: 15px;
+    color: #1d2942;
 }
 
-textarea {
-    width: 100%;
-    height: 250px;
-    padding: 15px;
-    margin-top: 20px;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    resize: vertical;
+.page h2 {
+    margin-bottom: 15px;
+    color: #273653;
 }
 
-input {
-    display: block;
-    margin: 20px 0;
-}
-
-#chatBox {
-    margin-top: 25px;
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-}
-
-.user-message,
-.ai-message {
-    padding: 15px;
-    border-radius: 10px;
+.page > p {
+    color: #68758a;
+    margin-bottom: 25px;
     line-height: 1.6;
 }
 
+
+/* ==========================================
+   INPUTS AND TEXT AREAS
+   ========================================== */
+
+input[type="text"],
+input[type="url"],
+input[type="file"],
+textarea {
+    display: block;
+    width: 100%;
+    max-width: 750px;
+    padding: 13px;
+    margin: 12px 0;
+    border: 1px solid #d7ddea;
+    border-radius: 8px;
+    background: white;
+    color: #263247;
+    outline: none;
+}
+
+input:focus,
+textarea:focus {
+    border-color: #5367e8;
+    box-shadow: 0 0 0 3px rgba(83, 103, 232, 0.12);
+}
+
+textarea {
+    min-height: 110px;
+    resize: vertical;
+    line-height: 1.5;
+}
+
+
+/* ==========================================
+   STUDY MATERIALS
+   ========================================== */
+
+#materials,
+#youtube,
+#assignment {
+    background: white;
+    padding: 30px;
+    border-radius: 14px;
+    box-shadow: 0 4px 20px rgba(30, 45, 80, 0.06);
+}
+
+#documentList {
+    margin-top: 20px;
+}
+
+#documentList p {
+    padding: 12px;
+    background: #f4f6fc;
+    border-radius: 8px;
+    margin-bottom: 8px;
+}
+
+
+/* ==========================================
+   YOUTUBE LEARNING
+   ========================================== */
+
+.youtube-input-section {
+    background: #f5f7ff;
+    padding: 22px;
+    border-radius: 12px;
+    margin: 20px 0;
+}
+
+.youtube-input-section label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+#youtubeInfo {
+    margin: 18px 0;
+}
+
+#youtubeInfo p {
+    background: #eef2ff;
+    padding: 12px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+}
+
+#youtubeLearningArea {
+    margin-top: 30px;
+}
+
+#youtubeLearningArea h2 {
+    font-size: 22px;
+}
+
+
+/* ==========================================
+   AI CHAT BOXES
+   ========================================== */
+
+#chatBox,
+#youtubeChatBox {
+    width: 100%;
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 15px;
+    margin: 20px 0;
+    background: #f7f8fc;
+    border: 1px solid #e4e8f0;
+    border-radius: 12px;
+    min-height: 80px;
+}
+
 .user-message {
-    background: #dce7ff;
-}
-
-.ai-message {
-    background: #e4f5e9;
-}
-
-.ai-message p {
-    margin-top: 8px;
-    white-space: pre-wrap;
+    background: #e8edff;
+    color: #273c80;
+    padding: 13px 16px;
+    border-radius: 10px;
+    margin: 12px 0;
+    line-height: 1.5;
     overflow-wrap: anywhere;
 }
 
-#question {
+.ai-message {
+    background: white;
+    border: 1px solid #e1e6ef;
+    border-radius: 12px;
+    padding: 20px;
+    margin: 15px 0;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.ai-message > b {
+    display: block;
+    color: #465bd0;
+    font-size: 17px;
     margin-bottom: 12px;
+}
+
+
+/* ==========================================
+   MARKDOWN AI ANSWER STYLING
+   Applies to PDF and YouTube answers
+   ========================================== */
+
+.markdown-content {
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4 {
+    margin-top: 20px;
+    margin-bottom: 10px;
+    color: #273653;
+}
+
+.markdown-content p {
+    margin: 10px 0;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+    margin: 12px 0;
+    padding-left: 28px;
+}
+
+.markdown-content li {
+    margin-bottom: 6px;
+}
+
+.markdown-content table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    display: block;
+    overflow-x: auto;
+}
+
+.markdown-content th,
+.markdown-content td {
+    border: 1px solid #d7ddea;
+    padding: 9px 12px;
+    text-align: left;
+}
+
+.markdown-content th {
+    font-weight: bold;
+    background: #eef2ff;
+}
+
+.markdown-content pre {
+    padding: 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    background: #17213a;
+    color: #f1f4ff;
+    margin: 14px 0;
+}
+
+.markdown-content pre code {
+    color: inherit;
+    background: transparent;
+    padding: 0;
+}
+
+.markdown-content code {
+    font-family: Consolas, monospace;
+}
+
+.markdown-content :not(pre) > code {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: #eeeeee;
+}
+
+.markdown-content blockquote {
+    border-left: 4px solid #5367e8;
+    padding-left: 14px;
+    margin: 14px 0;
+    color: #58657a;
+}
+
+.markdown-content hr {
+    margin: 18px 0;
+    border: none;
+    border-top: 1px solid #dce1eb;
+}
+
+.markdown-content img {
+    max-width: 100%;
+}
+
+.answer-sources {
+    display: block;
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e9f1;
+    color: #788397;
+    font-size: 12px;
+}
+
+
+/* ==========================================
+   STATUS MESSAGES
+   ========================================== */
+
+#uploadStatus,
+#aiStatus,
+#youtubeStatus {
+    margin: 12px 0;
+    color: #5367e8;
+    font-size: 14px;
+}
+
+
+/* ==========================================
+   RESPONSIVE DESIGN
+   ========================================== */
+
+@media (max-width: 768px) {
+
+    .container {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        min-width: 0;
+        min-height: auto;
+        padding: 18px;
+    }
+
+    .sidebar h2 {
+        margin-bottom: 18px;
+    }
+
+    .sidebar nav {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 7px;
+    }
+
+    .sidebar nav button {
+        padding: 10px;
+        font-size: 13px;
+    }
+
+    .main-content {
+        padding: 18px;
+    }
+
+    #materials,
+    #youtube,
+    #assignment {
+        padding: 20px;
+    }
+
+    .page h1 {
+        font-size: 24px;
+    }
+
+    .markdown-content table {
+        font-size: 13px;
+    }
 }

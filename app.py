@@ -2,11 +2,16 @@
 from flask import Flask, render_template, request, jsonify
 from groq import Groq
 from dotenv import load_dotenv
+
 from rag import document_store
+from youtube_handler import get_transcript
+from youtube_store import youtube_store
 
 import os
 import re
 
+
+# Environment setup
 load_dotenv()
 
 app = Flask(__name__)
@@ -15,11 +20,22 @@ client = Groq(
     api_key=os.getenv("GROQ_API_KEY")
 )
 
+# Currently loaded YouTube video
+active_youtube_video = None
+
+
+# ==========================================
+# HOME PAGE
+# ==========================================
 
 @app.route("/")
 def home():
     return render_template("index.html")
 
+
+# ==========================================
+# PDF UPLOAD
+# ==========================================
 
 @app.route("/upload", methods=["POST"])
 def upload_file():
@@ -67,10 +83,15 @@ def upload_file():
     })
 
 
+# ==========================================
+# PDF QUESTION ANSWERING
+# ==========================================
+
 @app.route("/ask", methods=["POST"])
 def ask_ai():
 
     data = request.get_json() or {}
+
     question = data.get("question", "").strip()
 
     if not question:
@@ -88,7 +109,6 @@ def ask_ai():
             "error": "No relevant study material found."
         }), 400
 
-    # Detect exercise number.
     exercise_match = re.search(
         r"\b(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
         question,
@@ -106,8 +126,6 @@ def ask_ai():
         if exercise_match else None
     )
 
-    # For exercise questions, select chunks containing
-    # an exercise heading, not merely a reference to it.
     if exercise_number:
 
         heading_pattern = re.compile(
@@ -126,15 +144,13 @@ def ask_ai():
 
             return jsonify({
                 "error": (
-                    f"The heading for Exercise {exercise_number} "
+                    f"Exercise {exercise_number} "
                     "was not found in the retrieved passages."
                 )
             }), 404
 
-        # Use only the exact exercise passage.
         results = exact_results[:2]
 
-    # Build a compact context.
     context_parts = []
 
     for item in results:
@@ -144,7 +160,7 @@ def ask_ai():
 DOCUMENT: {item['filename']}
 PDF PAGE: {item['page']}
 
-EXTRACTED TEXT:
+CONTENT:
 {item['text'][:2500]}
 """
         )
@@ -154,18 +170,16 @@ EXTRACTED TEXT:
     prompt = f"""
 You are an expert Database Management Systems tutor.
 
-Answer the student's question using the supplied PDF text.
+Answer the student's question using the supplied study material.
 
 Instructions:
-1. Read the complete supplied exercise carefully.
-2. Solve the exact exercise asked.
-3. Show the reasoning step by step.
-4. Calculate candidate keys using attribute closures.
-5. Explain 2NF and 3NF decomposition clearly.
-6. Do not invent functional dependencies.
-7. Distinguish assumptions from dependencies explicitly stated.
-8. Do not say the exercise is missing when its statement is supplied.
-9. Include the source document and PDF page in your answer.
+1. Explain concepts in simple language.
+2. Solve exercises step by step.
+3. Calculate candidate keys using attribute closures.
+4. Explain normalization clearly.
+5. Do not invent functional dependencies.
+6. Clearly identify assumptions.
+7. Include document filename and PDF page references.
 
 STUDY MATERIAL:
 
@@ -175,17 +189,10 @@ STUDENT QUESTION:
 
 {question}
 
-Give a complete, clearly structured academic answer.
+Provide a complete and accurate answer.
 """
 
     try:
-
-        print("\n========== GROQ REQUEST ==========")
-        print("Question:", question)
-        print("Exercise:", exercise_number)
-        print("Selected passages:", len(results))
-        print("Context characters:", len(context))
-        print("==================================\n")
 
         completion = client.chat.completions.create(
             model="openai/gpt-oss-20b",
@@ -193,8 +200,9 @@ Give a complete, clearly structured academic answer.
                 {
                     "role": "system",
                     "content": (
-                        "You are a precise and helpful DBMS tutor. "
-                        "Provide complete academic explanations."
+                        "You are a concise programming tutor. "
+                        "Give accurate explanations with clear steps. "
+                        "Avoid unnecessary repetition."
                     )
                 },
                 {
@@ -202,17 +210,12 @@ Give a complete, clearly structured academic answer.
                     "content": prompt
                 }
             ],
-            temperature=0.3,
-            max_completion_tokens=3000
+            temperature=0.2,
+            max_completion_tokens=3500
         )
 
         choice = completion.choices[0]
         answer = choice.message.content or ""
-
-        print("\n========== GROQ RESPONSE DEBUG ==========")
-        print("Finish reason:", choice.finish_reason)
-        print("Response content:", repr(answer))
-        print("=========================================\n")
 
         if not answer.strip():
 
@@ -236,24 +239,245 @@ Give a complete, clearly structured academic answer.
             if source not in source_details:
                 source_details.append(source)
 
-        sources = list(dict.fromkeys(
-            item["filename"] for item in results
-        ))
-
         return jsonify({
             "answer": answer,
-            "sources": sources,
+            "sources": list(dict.fromkeys(
+                item["filename"] for item in results
+            )),
             "source_details": source_details
         })
 
     except Exception as error:
 
-        print("GROQ ERROR:", repr(error))
+        print("PDF AI ERROR:", repr(error))
 
         return jsonify({
             "error": f"AI request failed: {str(error)}"
         }), 500
 
+
+# ==========================================
+# YOUTUBE VIDEO LOADING
+# ==========================================
+
+@app.route("/youtube/load", methods=["POST"])
+def load_youtube():
+
+    global active_youtube_video
+
+    data = request.get_json() or {}
+
+    url = data.get("url", "").strip()
+
+    if not url:
+        return jsonify({
+            "error": "Please enter a YouTube URL."
+        }), 400
+
+    try:
+
+        print("\nLoading YouTube transcript...")
+
+        # Extract transcript.
+        video = get_transcript(url)
+
+        transcript = video["transcript"]
+        video_id = video["video_id"]
+
+        # This first version handles one active video at a time.
+        youtube_store.chunks.clear()
+        youtube_store.index = None
+
+        # Index transcript.
+        chunk_count = youtube_store.add_transcript(
+            transcript,
+            video_id
+        )
+
+        active_youtube_video = {
+            "video_id": video_id,
+            "language": video["language"],
+            "language_code": video["language_code"],
+            "generated": video["generated"],
+            "chunks": chunk_count
+        }
+
+        print("YouTube video loaded:", video_id)
+        print("Transcript chunks:", chunk_count)
+
+        return jsonify({
+            "success": True,
+            "message": "YouTube transcript loaded successfully!",
+            "video_id": video_id,
+            "language": video["language"],
+            "generated": video["generated"],
+            "chunks": chunk_count
+        })
+
+    except Exception as error:
+
+        print("YOUTUBE LOAD ERROR:", repr(error))
+
+        return jsonify({
+            "error": str(error)
+        }), 500
+
+
+# ==========================================
+# YOUTUBE QUESTION ANSWERING
+# ==========================================
+
+@app.route("/youtube/ask", methods=["POST"])
+def ask_youtube():
+
+    if active_youtube_video is None:
+
+        return jsonify({
+            "error": "Please load a YouTube video first."
+        }), 400
+
+    data = request.get_json() or {}
+
+    question = data.get("question", "").strip()
+
+    if not question:
+
+        return jsonify({
+            "error": "Please enter a question."
+        }), 400
+
+    try:
+
+        # Search relevant transcript passages.
+        results = youtube_store.search(
+            question,
+            top_k=3
+        )
+
+        if not results:
+
+            return jsonify({
+                "error": "No relevant lecture content found."
+            }), 404
+
+        context_parts = []
+
+        for i, item in enumerate(results, start=1):
+
+            context_parts.append(
+                f"""
+LECTURE PASSAGE {i}:
+
+{item['text']}
+"""
+            )
+
+        context = "\n\n".join(context_parts)
+
+        prompt = f"""
+You are an expert AI learning assistant.
+
+The student is asking a question about a YouTube lecture.
+
+The transcript may contain Hindi, English, or a mixture
+of both languages.
+
+Use the retrieved transcript passages to answer.
+
+RULES:
+
+1. Base your answer on the lecture transcript.
+2. Explain concepts clearly and step by step.
+3. You may answer in English if the student asks in English.
+4. Preserve important technical terms such as Two Sum,
+   Two Pointer, Array, and Target.
+5. Use examples and pseudocode when helpful.
+6. Do not invent statements supposedly made by the lecturer.
+7. If the transcript does not contain enough information,
+   clearly say so.
+8. You may use general knowledge to clarify a concept,
+   but distinguish it from what the lecture explicitly says.
+
+YOUTUBE VIDEO ID:
+
+{active_youtube_video['video_id']}
+
+RETRIEVED LECTURE TRANSCRIPT:
+
+{context}
+
+STUDENT QUESTION:
+
+{question}
+
+Give a clear and useful educational answer.
+"""
+
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a helpful programming and "
+                        "data structures tutor."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            temperature=0.3,
+            max_completion_tokens=1800
+        )
+
+        choice = completion.choices[0]
+
+        answer = choice.message.content or ""
+
+        print("\n========== YOUTUBE AI DEBUG ==========")
+        print("Question:", question)
+        print("Video:", active_youtube_video["video_id"])
+        print("Retrieved passages:", len(results))
+        print("Finish reason:", choice.finish_reason)
+        print("======================================\n")
+
+        if not answer.strip():
+
+            return jsonify({
+                "error": (
+                    "Groq returned an empty YouTube answer. "
+                    "Finish reason: "
+                    + str(choice.finish_reason)
+                )
+            }), 502
+
+        return jsonify({
+            "answer": answer,
+            "video_id": active_youtube_video["video_id"],
+            "language": active_youtube_video["language"],
+            "sources": [
+                {
+                    "video_id": item["video_id"],
+                    "passage": i + 1
+                }
+                for i, item in enumerate(results)
+            ]
+        })
+
+    except Exception as error:
+
+        print("YOUTUBE AI ERROR:", repr(error))
+
+        return jsonify({
+            "error": f"YouTube AI request failed: {str(error)}"
+        }), 500
+
+
+# ==========================================
+# RUN APPLICATION
+# ==========================================
 
 if __name__ == "__main__":
 

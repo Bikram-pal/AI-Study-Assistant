@@ -27,11 +27,14 @@
 
     <main class="main-content">
 
+      <!-- HOME PAGE -->
       <section id="home" class="page active">
         <h1>Welcome to AI Study Assistant 🚀</h1>
         <p>Your personal AI-powered learning assistant.</p>
       </section>
 
+
+      <!-- STUDY MATERIALS PAGE -->
       <section id="materials" class="page">
 
         <h1>📂 My Study Materials</h1>
@@ -50,15 +53,65 @@
 
       </section>
 
+
+      <!-- YOUTUBE LEARNING PAGE -->
       <section id="youtube" class="page">
-        <h1>YouTube Learning</h1>
 
-        <input type="text" placeholder="Paste YouTube video URL">
+        <h1>🎥 YouTube Learning Assistant</h1>
 
-        <button>Process Video</button>
+        <p>
+          Enter a YouTube lecture URL. The AI will process its available
+          transcript so you can ask questions about the lecture.
+        </p>
+
+        <div class="youtube-input-section">
+
+          <label for="youtubeUrl">YouTube Video URL</label>
+
+          <input
+            type="url"
+            id="youtubeUrl"
+            placeholder="Paste YouTube video URL here..."
+          >
+
+          <button
+            onclick="loadYouTube()"
+            id="loadYouTubeButton"
+          >
+            Process Video 🚀
+          </button>
+
+        </div>
+
+        <p id="youtubeStatus"></p>
+
+        <div id="youtubeInfo"></div>
+
+        <div id="youtubeLearningArea">
+
+          <h2>💬 Ask Questions About This Lecture</h2>
+
+          <div id="youtubeChatBox"></div>
+
+          <textarea
+            id="youtubeQuestion"
+            placeholder="Ask anything about this YouTube lecture..."
+          ></textarea>
+
+          <button
+            onclick="askYouTube()"
+            id="youtubeAskButton"
+            disabled
+          >
+            Ask About Lecture 🤖
+          </button>
+
+        </div>
+
       </section>
 
 
+      <!-- ASSIGNMENT HELP PAGE -->
       <section id="assignment" class="page">
 
         <h1>🤖 AI Study Assistant</h1>
@@ -67,7 +120,10 @@
 
         <div id="chatBox"></div>
 
-        <textarea id="question" placeholder="Ask anything about your notes or assignment..."></textarea>
+        <textarea
+          id="question"
+          placeholder="Ask anything about your notes or assignment..."
+        ></textarea>
 
         <button onclick="askAI()" id="askButton">
           Ask AI 🚀
@@ -77,11 +133,17 @@
 
       </section>
 
-
     </main>
 
   </div>
 
+  <!-- Markdown renderer -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <!-- HTML sanitizer for safe Markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+
+  <!-- Application JavaScript -->
   <script src="{{ url_for('static', filename='script.js') }}"></script>
 
 </body>

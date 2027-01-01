@@ -1,3 +1,61 @@
+// ==========================================
+// MARKDOWN RENDERING
+// Used by BOTH PDF and YouTube AI answers
+// ==========================================
+
+function renderMarkdown(text) {
+
+    if (typeof marked === "undefined" ||
+        typeof DOMPurify === "undefined") {
+
+        return null;
+    }
+
+    const html = marked.parse(text);
+
+    return DOMPurify.sanitize(html);
+}
+
+
+function addAIAnswer(chatBox, answerText, sourceText) {
+
+    const answer = document.createElement("div");
+    answer.className = "ai-message";
+
+    const heading = document.createElement("b");
+    heading.textContent = "🤖 AI Assistant";
+
+    const content = document.createElement("div");
+    content.className = "markdown-content";
+
+    const renderedHTML = renderMarkdown(answerText);
+
+    if (renderedHTML !== null) {
+        content.innerHTML = renderedHTML;
+    } else {
+        content.textContent = answerText;
+    }
+
+    answer.append(heading, content);
+
+    if (sourceText) {
+
+        const sources = document.createElement("small");
+        sources.className = "answer-sources";
+        sources.textContent = sourceText;
+
+        answer.appendChild(sources);
+    }
+
+    chatBox.appendChild(answer);
+
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+
+// ==========================================
+// PAGE NAVIGATION
+// ==========================================
 
 function showPage(pageId) {
 
@@ -12,6 +70,10 @@ function showPage(pageId) {
     }
 }
 
+
+// ==========================================
+// PDF UPLOAD
+// ==========================================
 
 async function uploadPDF() {
 
@@ -69,6 +131,10 @@ async function uploadPDF() {
 }
 
 
+// ==========================================
+// PDF QUESTION ANSWERING
+// ==========================================
+
 async function askAI() {
 
     const questionInput = document.getElementById("question");
@@ -83,7 +149,6 @@ async function askAI() {
         return;
     }
 
-    // Display the user's question.
     const userMessage = document.createElement("p");
     userMessage.className = "user-message";
     userMessage.textContent = "You: " + question;
@@ -91,11 +156,11 @@ async function askAI() {
     chatBox.appendChild(userMessage);
 
     questionInput.value = "";
-    status.textContent = "Searching documents and generating answer...";
 
-    if (askButton) {
-        askButton.disabled = true;
-    }
+    status.textContent =
+        "Searching documents and generating answer...";
+
+    askButton.disabled = true;
 
     try {
 
@@ -119,35 +184,20 @@ async function askAI() {
             throw new Error(data.error || "AI request failed.");
         }
 
-        // Check for empty AI responses.
         if (!data.answer || !data.answer.trim()) {
             throw new Error(
-                "Groq returned an empty answer. Check the Flask terminal for details."
+                "Groq returned an empty answer. Check the Flask terminal."
             );
         }
 
-        // Create AI response.
-        const answer = document.createElement("div");
-        answer.className = "ai-message";
-
-        const heading = document.createElement("b");
-        heading.textContent = "🤖 AI Assistant";
-
-        const content = document.createElement("p");
-        content.textContent = data.answer;
-
-        answer.append(heading, content);
-
-        // Display detailed PDF sources.
-        const sources = document.createElement("small");
+        let sourceText = "No source references available.";
 
         if (
             data.source_details &&
             data.source_details.length > 0
         ) {
 
-            sources.textContent =
-                "Sources: " +
+            sourceText = "Sources: " +
                 data.source_details.map(source =>
                     `${source.filename} (PDF page ${source.page})`
                 ).join(", ");
@@ -157,18 +207,11 @@ async function askAI() {
             data.sources.length > 0
         ) {
 
-            sources.textContent =
-                "Sources: " + data.sources.join(", ");
-
-        } else {
-
-            sources.textContent = "No source references available.";
+            sourceText = "Sources: " + data.sources.join(", ");
 
         }
 
-        answer.appendChild(sources);
-
-        chatBox.appendChild(answer);
+        addAIAnswer(chatBox, data.answer, sourceText);
 
         status.textContent = "";
 
@@ -178,9 +221,204 @@ async function askAI() {
 
     } finally {
 
-        if (askButton) {
-            askButton.disabled = false;
+        askButton.disabled = false;
+
+        chatBox.scrollTop = chatBox.scrollHeight;
+
+    }
+}
+
+
+// ==========================================
+// YOUTUBE VIDEO PROCESSING
+// ==========================================
+
+let youtubeVideoLoaded = false;
+
+
+async function loadYouTube() {
+
+    const urlInput = document.getElementById("youtubeUrl");
+    const status = document.getElementById("youtubeStatus");
+    const info = document.getElementById("youtubeInfo");
+    const loadButton = document.getElementById("loadYouTubeButton");
+    const askButton = document.getElementById("youtubeAskButton");
+    const chatBox = document.getElementById("youtubeChatBox");
+
+    const url = urlInput.value.trim();
+
+    if (!url) {
+        status.textContent = "Please enter a YouTube video URL.";
+        return;
+    }
+
+    youtubeVideoLoaded = false;
+
+    askButton.disabled = true;
+
+    info.textContent = "";
+    chatBox.innerHTML = "";
+
+    status.textContent =
+        "Processing video transcript. This may take a moment...";
+
+    loadButton.disabled = true;
+
+    try {
+
+        const response = await fetch("/youtube/load", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                url: url
+            })
+
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "Could not process YouTube video."
+            );
         }
+
+        youtubeVideoLoaded = true;
+
+        askButton.disabled = false;
+
+        status.textContent = "✅ Video processed successfully!";
+
+        const videoId = document.createElement("p");
+        videoId.textContent = "Video ID: " + data.video_id;
+
+        const language = document.createElement("p");
+        language.textContent =
+            "Transcript language: " + (data.language || "Unknown");
+
+        const chunks = document.createElement("p");
+        chunks.textContent =
+            "Transcript sections indexed: " + data.chunks;
+
+        info.append(videoId, language, chunks);
+
+    } catch (error) {
+
+        youtubeVideoLoaded = false;
+
+        status.textContent =
+            "YouTube processing error: " + error.message;
+
+    } finally {
+
+        loadButton.disabled = false;
+
+    }
+}
+
+
+// ==========================================
+// YOUTUBE QUESTION ANSWERING
+// ==========================================
+
+async function askYouTube() {
+
+    const questionInput =
+        document.getElementById("youtubeQuestion");
+
+    const chatBox =
+        document.getElementById("youtubeChatBox");
+
+    const status =
+        document.getElementById("youtubeStatus");
+
+    const askButton =
+        document.getElementById("youtubeAskButton");
+
+    const question = questionInput.value.trim();
+
+    if (!youtubeVideoLoaded) {
+        status.textContent = "Please process a YouTube video first.";
+        return;
+    }
+
+    if (!question) {
+        status.textContent = "Please enter a question.";
+        return;
+    }
+
+    const userMessage = document.createElement("p");
+    userMessage.className = "user-message";
+    userMessage.textContent = "You: " + question;
+
+    chatBox.appendChild(userMessage);
+
+    questionInput.value = "";
+
+    status.textContent =
+        "AI is analysing the lecture and preparing your answer...";
+
+    askButton.disabled = true;
+
+    try {
+
+        const response = await fetch("/youtube/ask", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                question: question
+            })
+
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "YouTube AI request failed."
+            );
+        }
+
+        if (!data.answer || !data.answer.trim()) {
+            throw new Error(
+                "AI returned an empty answer. Check the Flask terminal."
+            );
+        }
+
+        // Correctly display the source passage objects.
+        let sourceText = "Answer generated using the processed lecture.";
+
+        if (data.sources && data.sources.length > 0) {
+
+            sourceText = "Transcript sections used: " +
+                data.sources.map(source =>
+                    `Passage ${source.passage}`
+                ).join(", ");
+
+        }
+
+        addAIAnswer(chatBox, data.answer, sourceText);
+
+        status.textContent = "";
+
+    } catch (error) {
+
+        status.textContent =
+            "YouTube AI error: " + error.message;
+
+    } finally {
+
+        askButton.disabled = false;
 
         chatBox.scrollTop = chatBox.scrollHeight;
 
