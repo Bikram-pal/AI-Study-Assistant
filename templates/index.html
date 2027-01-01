@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>AI Study Assistant</title>
+
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+  <div class="container">
+
+    <aside class="sidebar">
+      <h2>📚 Study AI</h2>
+
+      <nav>
+        <button onclick="showPage('home')">Home</button>
+        <button onclick="showPage('materials')">Study Materials</button>
+        <button onclick="showPage('youtube')">YouTube Learning</button>
+        <button onclick="showPage('assignment')">Assignment Help</button>
+      </nav>
+    </aside>
+
+    <main class="main-content">
+
+      <section id="home" class="page active">
+        <h1>Welcome to AI Study Assistant 🚀</h1>
+        <p>Your personal AI-powered learning assistant.</p>
+      </section>
+
+      <section id="materials" class="page">
+
+        <h1>📂 My Study Materials</h1>
+
+        <p>Upload multiple PDF files for AI learning.</p>
+
+        <input type="file" id="pdfFile" accept=".pdf" multiple>
+
+        <button onclick="uploadPDF()">
+          Upload Documents
+        </button>
+
+        <div id="uploadStatus"></div>
+
+        <div id="documentList"></div>
+
+      </section>
+
+      <section id="youtube" class="page">
+        <h1>YouTube Learning</h1>
+
+        <input type="text" placeholder="Paste YouTube video URL">
+
+        <button>Process Video</button>
+      </section>
+
+
+      <section id="assignment" class="page">
+
+        <h1>🤖 AI Study Assistant</h1>
+
+        <p>Ask questions using your uploaded study materials.</p>
+
+        <div id="chatBox"></div>
+
+        <textarea id="question" placeholder="Ask anything about your notes or assignment..."></textarea>
+
+        <button onclick="askAI()" id="askButton">
+          Ask AI 🚀
+        </button>
+
+        <p id="aiStatus"></p>
+
+      </section>
+
+
+    </main>
+
+  </div>
+
+  <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+
+</html>
