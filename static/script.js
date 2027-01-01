@@ -424,3 +424,97 @@ async function askYouTube() {
 
     }
 }
+
+
+// ==========================================
+// CLEAR PDF CONVERSATION
+// ==========================================
+
+async function clearPDFChat() {
+
+    const chatBox = document.getElementById("chatBox");
+    const questionInput = document.getElementById("question");
+    const status = document.getElementById("aiStatus");
+    const clearButton = document.getElementById("clearPDFButton");
+
+    if (!confirm("Are you sure you want to clear your PDF conversation?")) {
+        return;
+    }
+
+    clearButton.disabled = true;
+    status.textContent = "Clearing conversation...";
+
+    try {
+
+        const response = await fetch("/clear/pdf", {
+            method: "POST"
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Could not clear conversation.");
+        }
+
+        chatBox.innerHTML = "";
+        questionInput.value = "";
+
+        status.textContent = "PDF conversation cleared successfully!";
+
+    } catch (error) {
+
+        status.textContent = "Error: " + error.message;
+
+    } finally {
+
+        clearButton.disabled = false;
+
+    }
+}
+
+
+// ==========================================
+// CLEAR YOUTUBE CONVERSATION
+// ==========================================
+
+async function clearYouTubeChat() {
+
+    const chatBox = document.getElementById("youtubeChatBox");
+    const questionInput = document.getElementById("youtubeQuestion");
+    const status = document.getElementById("youtubeStatus");
+    const clearButton = document.getElementById("clearYouTubeButton");
+
+    if (!confirm("Are you sure you want to clear your YouTube conversation?")) {
+        return;
+    }
+
+    clearButton.disabled = true;
+    status.textContent = "Clearing conversation...";
+
+    try {
+
+        const response = await fetch("/clear/youtube", {
+            method: "POST"
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Could not clear conversation.");
+        }
+
+        chatBox.innerHTML = "";
+        questionInput.value = "";
+
+        status.textContent = "YouTube conversation cleared successfully!";
+
+    } catch (error) {
+
+        status.textContent = "Error: " + error.message;
+
+    } finally {
+
+        clearButton.disabled = false;
+
+    }
+}

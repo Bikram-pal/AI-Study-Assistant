@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -33,7 +34,6 @@
         <p>Your personal AI-powered learning assistant.</p>
       </section>
 
-
       <!-- STUDY MATERIALS PAGE -->
       <section id="materials" class="page">
 
@@ -52,7 +52,6 @@
         <div id="documentList"></div>
 
       </section>
-
 
       <!-- YOUTUBE LEARNING PAGE -->
       <section id="youtube" class="page">
@@ -106,10 +105,17 @@
             Ask About Lecture 🤖
           </button>
 
+          <button
+            onclick="clearYouTubeChat()"
+            id="clearYouTubeButton"
+            type="button"
+          >
+            🗑️ Clear Chat
+          </button>
+
         </div>
 
       </section>
-
 
       <!-- ASSIGNMENT HELP PAGE -->
       <section id="assignment" class="page">
@@ -127,6 +133,14 @@
 
         <button onclick="askAI()" id="askButton">
           Ask AI 🚀
+        </button>
+
+        <button
+          onclick="clearPDFChat()"
+          id="clearPDFButton"
+          type="button"
+        >
+          🗑️ Clear Chat
         </button>
 
         <p id="aiStatus"></p>
