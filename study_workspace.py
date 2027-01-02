@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from bson import ObjectId
@@ -2081,9 +2081,12 @@ def send_conversation_message(conversation_id):
             return rag_error
 
         user_ts = datetime.now(timezone.utc)
+        if existing_messages:
+            prev_ts = _to_utc_aware(existing_messages[-1].get("created_at"))
+            if prev_ts and user_ts <= prev_ts:
+                user_ts = prev_ts + timedelta(microseconds=1000)
         assistant_ts = datetime.now(timezone.utc)
         if assistant_ts <= user_ts:
-            from datetime import timedelta
             assistant_ts = user_ts + timedelta(microseconds=1000)
 
         user_doc = {
@@ -2349,13 +2352,14 @@ def regenerate_conversation_answer(conversation_id):
 
         now = datetime.now(timezone.utc)
         if existing_assistant is not None:
+            # Keep original created_at so message ordering stays deterministic
+            # even when regenerating immediately after sending a message.
             chat_messages_collection.update_one(
                 {"_id": existing_assistant["_id"], "user_id": user_id},
                 {"$set": {
                     "content": rag_result["answer"],
                     "context_mode": mode,
                     "sources": rag_result["sources"],
-                    "created_at": now,
                 }},
             )
             assistant_doc = {
@@ -2363,7 +2367,6 @@ def regenerate_conversation_answer(conversation_id):
                 "content": rag_result["answer"],
                 "context_mode": mode,
                 "sources": rag_result["sources"],
-                "created_at": now,
             }
             message_count = len(messages)
         else:

@@ -17,8 +17,8 @@
       <nav>
         <button onclick="showPage('home')">Home</button>
         <button onclick="showPage('materials')">Study Materials</button>
-        <button onclick="showPage('youtube')">YouTube Learning</button>
-        <button onclick="showPage('assignment')">Assignment Help</button>
+        <button onclick="showPage('youtube')" id="youtubeNavButton">YouTube Learning</button>
+        <button onclick="showPage('assignment')" id="assignmentNavButton">Assignment Help</button>
         <button onclick="showPage('workspace')" id="workspaceNavButton">Study Workspace</button>
         <button type="button" id="sidebarLogoutButton" class="sidebar-logout-btn">Log out</button>
       </nav>
@@ -44,33 +44,100 @@
         </div>
       </section>
 
-      <section id="youtube" class="page">
-        <h1>🎥 YouTube Learning Assistant</h1>
-        <p>Enter a YouTube lecture URL. The AI will process its available transcript so you can ask questions about the lecture.</p>
-        <div class="youtube-input-section">
-          <label for="youtubeUrl">YouTube Video URL</label>
-          <input type="url" id="youtubeUrl" placeholder="Paste YouTube video URL here...">
-          <button onclick="loadYouTube()" id="loadYouTubeButton">Process Video 🚀</button>
-        </div>
-        <p id="youtubeStatus"></p>
-        <div id="youtubeInfo"></div>
-        <div id="youtubeLearningArea">
-          <h2>💬 Ask Questions About This Lecture</h2>
-          <div id="youtubeChatBox"></div>
-          <textarea id="youtubeQuestion" placeholder="Ask anything about this YouTube lecture..."></textarea>
-          <button onclick="askYouTube()" id="youtubeAskButton" disabled>Ask About Lecture 🤖</button>
-          <button onclick="clearYouTubeChat()" id="clearYouTubeButton" type="button">🗑️ Clear Chat</button>
+      <section id="youtube" class="page ws-chat-page">
+        <div class="ws-shell" id="ytShell">
+          <div id="ytBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
+
+          <aside class="ws-conv-sidebar" aria-label="YouTube conversation history">
+            <div class="ws-conv-sidebar-top">
+              <button type="button" id="ytNewChatBtn" class="ws-new-chat-btn">+ New Chat</button>
+              <button type="button" id="ytCollapseBtn" class="ws-icon-btn" title="Collapse sidebar" aria-label="Collapse sidebar">⟨</button>
+            </div>
+            <div class="ws-search-wrap">
+              <input type="search" id="ytSearch" class="ws-search-input" placeholder="Search YouTube chats..." autocomplete="off">
+            </div>
+            <div id="ytConvList" class="ws-conv-list" aria-live="polite">
+              <p class="ws-conv-empty">No YouTube chats yet.</p>
+            </div>
+          </aside>
+
+          <div class="ws-chat-main">
+            <header class="ws-chat-topbar">
+              <div class="ws-topbar-left">
+                <button type="button" id="ytOpenBtn" class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn">☰ Chats</button>
+                <div class="ws-title-group">
+                  <h2 id="ytActiveTitle" class="ws-active-conv-title">New Chat</h2>
+                  <span id="ytContextPill" class="ws-folder-pill">No lecture selected</span>
+                </div>
+              </div>
+              <div class="ws-topbar-right">
+                <button type="button" id="ytRenameBtn" class="ws-btn-secondary ws-btn-small">Rename</button>
+                <button type="button" id="ytClearBtn" class="ws-btn-secondary ws-btn-small">Clear</button>
+              </div>
+            </header>
+
+            <!-- Instant YouTube URL Loader (preserved workflow) -->
+            <div class="ws-yt-loader-bar">
+              <form id="ytUrlLoadForm" class="ws-yt-loader-form">
+                <input type="url" id="ytLoadUrlInput" placeholder="Paste YouTube video URL to learn instantly..." required>
+                <button type="submit" id="ytLoadUrlBtn">Process Video</button>
+              </form>
+              <p id="ytLoadStatus" class="ws-status" role="status"></p>
+              <div id="ytLoadedInfo" class="ws-yt-active-banner ws-hidden"></div>
+            </div>
+
+            <div id="ytChatBox" class="ws-chat-box" aria-live="polite"></div>
+            <p id="ytStatus" class="ws-status ws-chat-status" role="status"></p>
+
+            <div class="ws-composer">
+              <textarea id="ytInput" rows="1" placeholder="Ask about this YouTube lecture... (Enter to send, Shift+Enter for new line)" maxlength="2000"></textarea>
+              <button type="button" id="ytSendBtn" class="ws-send-btn">Send</button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section id="assignment" class="page">
-        <h1>🤖 AI Study Assistant</h1>
-        <p>Ask questions using your uploaded study materials.</p>
-        <div id="chatBox"></div>
-        <textarea id="question" placeholder="Ask anything about your notes or assignment..."></textarea>
-        <button onclick="askAI()" id="askButton">Ask AI 🚀</button>
-        <button onclick="clearPDFChat()" id="clearPDFButton" type="button">🗑️ Clear Chat</button>
-        <p id="aiStatus"></p>
+      <section id="assignment" class="page ws-chat-page">
+        <div class="ws-shell" id="pdfShell">
+          <div id="pdfBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
+
+          <aside class="ws-conv-sidebar" aria-label="PDF conversation history">
+            <div class="ws-conv-sidebar-top">
+              <button type="button" id="pdfNewChatBtn" class="ws-new-chat-btn">+ New Chat</button>
+              <button type="button" id="pdfCollapseBtn" class="ws-icon-btn" title="Collapse sidebar" aria-label="Collapse sidebar">⟨</button>
+            </div>
+            <div class="ws-search-wrap">
+              <input type="search" id="pdfSearch" class="ws-search-input" placeholder="Search PDF chats..." autocomplete="off">
+            </div>
+            <div id="pdfConvList" class="ws-conv-list" aria-live="polite">
+              <p class="ws-conv-empty">No PDF chats yet.</p>
+            </div>
+          </aside>
+
+          <div class="ws-chat-main">
+            <header class="ws-chat-topbar">
+              <div class="ws-topbar-left">
+                <button type="button" id="pdfOpenBtn" class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn">☰ Chats</button>
+                <div class="ws-title-group">
+                  <h2 id="pdfActiveTitle" class="ws-active-conv-title">New Chat</h2>
+                  <span class="ws-folder-pill">All PDFs</span>
+                </div>
+              </div>
+              <div class="ws-topbar-right">
+                <button type="button" id="pdfRenameBtn" class="ws-btn-secondary ws-btn-small">Rename</button>
+                <button type="button" id="pdfClearBtn" class="ws-btn-secondary ws-btn-small">Clear</button>
+              </div>
+            </header>
+
+            <div id="pdfChatBox" class="ws-chat-box" aria-live="polite"></div>
+            <p id="pdfStatus" class="ws-status ws-chat-status" role="status"></p>
+
+            <div class="ws-composer">
+              <textarea id="pdfInput" rows="1" placeholder="Ask about your uploaded PDFs or assignments... (Enter to send, Shift+Enter for new line)" maxlength="2000"></textarea>
+              <button type="button" id="pdfSendBtn" class="ws-send-btn">Send</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="workspace" class="page">
@@ -248,6 +315,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script src="{{ url_for('static', filename='script.js') }}"></script>
+  <script src="{{ url_for('static', filename='chat_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='conversations.js') }}"></script>
   <script src="{{ url_for('static', filename='workspace.js') }}"></script>
 </body>
 </html>

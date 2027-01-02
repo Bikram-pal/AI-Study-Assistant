@@ -75,6 +75,11 @@ conversations_collection.create_index([
 ])
 conversations_collection.create_index([
     ("user_id", 1),
+    ("chat_type", 1),
+    ("updated_at", -1)
+])
+conversations_collection.create_index([
+    ("user_id", 1),
     ("updated_at", -1)
 ])
 chat_messages_collection.create_index([

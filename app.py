@@ -30,10 +30,16 @@ from study_workspace import (
     persist_youtube_video,
     restore_youtube_store,
     set_workspace_providers,
+    _build_pdf_citations,
+    _build_youtube_citations,
+    _is_overview_question,
+    _uses_cross_lingual_youtube,
+    _answer_reports_missing,
 )
+from conversations_backend import conversations_bp, register_chat_handler
 from bson import ObjectId
 from datetime import datetime, timezone
-from mongodb_client import documents_collection
+from mongodb_client import documents_collection, youtube_videos_collection
 
 from chat_history import (
     get_history as mongo_get_history,
@@ -69,6 +75,7 @@ def handle_file_too_large(error):
     }), 413
 app.register_blueprint(auth_bp)
 app.register_blueprint(workspace_bp)
+app.register_blueprint(conversations_bp)
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
@@ -892,7 +899,10 @@ def load_youtube():
             "success": True,
             "message": "YouTube transcript loaded successfully!",
             "video_id": video["video_id"],
+            "title": video.get("title") or f"YouTube Lecture ({video['video_id']})",
+            "url": video.get("url") or f"https://www.youtube.com/watch?v={video['video_id']}",
             "language": video["language"],
+            "language_code": video.get("language_code"),
             "generated": video["generated"],
             "chunks": chunk_count
         })
@@ -1053,6 +1063,306 @@ def clear_youtube_chat():
         "success": True,
         "message": "YouTube conversation cleared."
     })
+
+
+# ==========================================
+# UNIFIED CONVERSATION RAG HANDLERS
+# ==========================================
+
+def run_pdf_conversation_rag(user_id, question, prompt_history, conversation):
+    """PDF & assignment handler plugged into the unified conversation backend."""
+    store = get_pdf_store()
+    if store.index is None or not store.chunks:
+        return None, (
+            jsonify({
+                "error": "No PDFs are currently indexed. Upload PDFs in Study Materials first."
+            }),
+            400,
+        )
+
+    exercise_match = re.search(
+        r"\b(?:practice\s+)?(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
+        question,
+        re.IGNORECASE,
+    )
+    if not exercise_match:
+        exercise_match = re.search(r"\b(\d+\.\d+)\b", question)
+
+    exercise_number = exercise_match.group(1) if exercise_match else None
+    results = []
+
+    if exercise_number:
+        number = re.escape(exercise_number)
+        if exercise_number == "8.6":
+            heading_pattern = re.compile(r"(?i)\b8\.6\s+compute\b")
+        else:
+            heading_pattern = re.compile(
+                rf"(?i)(?:practice\s+)?(?:exercise|ex\.?)\s*{number}\b"
+            )
+
+        chunks = store.chunks
+        anchor_indices = [
+            i for i, chunk in enumerate(chunks)
+            if heading_pattern.search(chunk.get("text", ""))
+        ]
+
+        if not anchor_indices:
+            return None, (
+                jsonify({
+                    "error": (
+                        f"Could not locate the heading for Exercise {exercise_number} "
+                        "in the indexed PDF text."
+                    )
+                }),
+                404,
+            )
+
+        selected_indices = set()
+        for anchor in anchor_indices:
+            anchor_chunk = chunks[anchor]
+            document_id = anchor_chunk.get("document_id")
+            filename = anchor_chunk.get("filename")
+            anchor_page = anchor_chunk.get("page", 0)
+
+            for i, chunk in enumerate(chunks):
+                same_document = (
+                    chunk.get("document_id") == document_id
+                    if document_id is not None
+                    else chunk.get("filename") == filename
+                )
+                if same_document and chunk.get("page", 0) == anchor_page:
+                    selected_indices.add(i)
+
+        ordered = sorted(selected_indices)
+        results = [
+            {
+                "filename": chunks[i]["filename"],
+                "document_id": chunks[i].get("document_id"),
+                "page": chunks[i]["page"],
+                "page_number": chunks[i]["page"],
+                "text": chunks[i]["text"],
+                "score": 1.0,
+            }
+            for i in ordered
+        ]
+    else:
+        results = store.search(question, top_k=6)
+
+    if not results:
+        return {
+            "answer": "No relevant study material was found in your uploaded PDFs.",
+            "has_evidence": False,
+            "sources": {"pdf_sources": [], "youtube_sources": []},
+        }, None
+
+    context = "\n\n".join(
+        f"DOCUMENT: {item['filename']}\nPDF PAGE: {item['page']}\n\nCONTENT:\n{item['text'][:4000]}"
+        for item in results
+    )
+
+    recent_history = prompt_history[-4:]
+    prompt = f"""
+ROLE
+You are a careful Database Management Systems (DBMS) and computer science study tutor.
+
+SOURCE AND GROUNDING RULES
+1. Use only RETRIEVED STUDY MATERIAL as evidence for claims about uploaded PDFs.
+2. Never claim a definition, example, exercise, FD, formula, answer, or citation appears in a PDF unless it is visible in the supplied passages.
+3. For a named exercise, use all relevant supplied exercise passages. Do not silently omit any FD or condition shown in those passages.
+4. If the exercise statement appears incomplete or passages disagree, state what is missing instead of guessing.
+5. You may add standard knowledge, but label it clearly as general explanation and keep it separate from PDF-derived content.
+6. Cite only the document name and PDF page labels supplied below.
+7. Previous conversation is context only and not source evidence.
+
+PREVIOUS CONVERSATION (context only):
+{build_history_messages(recent_history)}
+
+RETRIEVED STUDY MATERIAL:
+{context}
+
+STUDENT QUESTION:
+{question}
+
+Answer clearly using Markdown. Do not invent missing source details.
+"""
+
+    completion = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a careful study tutor. Follow source-grounding rules, "
+                    "verify calculations, and use clear Markdown. Never fabricate PDF citations."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.1,
+        max_completion_tokens=6000,
+        reasoning_effort="low",
+    )
+
+    answer = completion.choices[0].message.content or ""
+    if not answer.strip():
+        return None, (jsonify({"error": "Groq returned an empty answer."}), 502)
+
+    pdf_citations = _build_pdf_citations(results)
+    return {
+        "answer": answer,
+        "has_evidence": bool(pdf_citations),
+        "sources": {
+            "pdf_sources": pdf_citations,
+            "youtube_sources": [],
+        },
+    }, None
+
+
+def run_youtube_conversation_rag(user_id, question, prompt_history, conversation):
+    """YouTube Learning handler plugged into the unified conversation backend."""
+    video_id = conversation.get("video_id")
+    if not video_id:
+        active = student_youtube_videos.get(user_id)
+        if active:
+            video_id = active.get("video_id")
+            conversation["video_id"] = video_id
+
+    if not video_id:
+        return None, (
+            jsonify({
+                "error": "Please process a YouTube video URL above before asking questions."
+            }),
+            400,
+        )
+
+    video_doc = youtube_videos_collection.find_one({
+        "user_id": user_id,
+        "video_id": video_id,
+    })
+    store = get_youtube_store()
+
+    # Ensure this specific video is indexed even if it was just loaded or restored.
+    has_chunks = any(c.get("video_id") == video_id for c in store.chunks)
+    if not has_chunks and video_doc and (
+        video_doc.get("segments") or (video_doc.get("transcript") or "").strip()
+    ):
+        store.add_transcript(
+            video_doc.get("transcript") or "",
+            video_id,
+            segments=video_doc.get("segments") or [],
+            title=video_doc.get("title"),
+        )
+        has_chunks = True
+
+    if not has_chunks:
+        return None, (
+            jsonify({
+                "error": "The transcript for this YouTube video is not available. Please re-process its URL."
+            }),
+            400,
+        )
+
+    title = (
+        (video_doc or {}).get("title")
+        or conversation.get("video_title")
+        or f"YouTube Lecture ({video_id})"
+    )
+    conversation["video_title"] = title
+    video_meta_map = {
+        video_id: {
+            "video_id": video_id,
+            "title": title,
+            "url": (video_doc or {}).get("url") or f"https://www.youtube.com/watch?v={video_id}",
+            "language": (video_doc or {}).get("language"),
+            "language_code": (video_doc or {}).get("language_code"),
+        }
+    }
+
+    is_overview = _is_overview_question(question)
+    cross_lingual = _uses_cross_lingual_youtube(video_meta_map, [])
+    if (is_overview or cross_lingual) and hasattr(store, "sample_videos"):
+        results = store.sample_videos([video_id], max_chunks=8)
+    else:
+        results = store.search_videos(question, [video_id], top_k=5)
+
+    cross_lingual = cross_lingual or _uses_cross_lingual_youtube(video_meta_map, results)
+    max_score = max((item.get("score", 0.0) for item in results), default=0.0)
+    if not results or (not is_overview and not cross_lingual and max_score < 0.12):
+        return {
+            "answer": "The selected YouTube lecture transcript does not contain enough information to answer this question.",
+            "has_evidence": False,
+            "sources": {"pdf_sources": [], "youtube_sources": []},
+        }, None
+
+    context_parts = []
+    for item in results:
+        ts = item.get("timestamp")
+        header = f"{title} — {ts}" if ts else title
+        context_parts.append(f"[YOUTUBE SOURCE] {header}\n{item['text'][:3000]}")
+    context = "\n\n".join(context_parts)
+
+    recent_history = prompt_history[-4:]
+    prompt = f"""
+You are an expert AI learning assistant.
+
+Use ONLY the retrieved YouTube lecture transcript passages below to answer.
+
+Rules:
+1. Base your answer on the lecture transcript.
+2. Explain concepts clearly and step by step using Markdown.
+3. Preserve technical terms; use examples and code/pseudocode when helpful.
+4. Never invent statements, formulas, or timestamps supposedly made by the lecturer.
+5. Cite relevant moments inline using the exact label provided (e.g., "{title} — MM:SS").
+6. If the transcript is in Hindi or another non-English language, understand it directly and answer in the language of the student's question while keeping exact timestamp citations.
+7. Auto-generated captions may contain minor transcription typos; infer technical terms carefully from context.
+8. If the transcript does not contain enough information, say so clearly.
+
+PREVIOUS CONVERSATION (context only):
+{build_history_messages(recent_history)}
+
+LECTURE TRANSCRIPT PASSAGES:
+{context}
+
+STUDENT QUESTION:
+{question}
+"""
+
+    completion = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a helpful AI lecture tutor. Ground your answer in the "
+                    "supplied YouTube transcript, cite timestamps accurately, and use Markdown."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.2,
+        max_completion_tokens=4000,
+        reasoning_effort="low",
+    )
+
+    answer = completion.choices[0].message.content or ""
+    if not answer.strip():
+        return None, (jsonify({"error": "Groq returned an empty YouTube answer."}), 502)
+
+    has_evidence = not _answer_reports_missing(answer)
+    return {
+        "answer": answer,
+        "has_evidence": has_evidence,
+        "sources": {
+            "pdf_sources": [],
+            "youtube_sources": (
+                _build_youtube_citations(results, video_meta_map) if has_evidence else []
+            ),
+        },
+    }, None
+
+
+register_chat_handler("pdf", run_pdf_conversation_rag)
+register_chat_handler("youtube", run_youtube_conversation_rag)
 
 
 # ==========================================
