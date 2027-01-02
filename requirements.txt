@@ -1,9 +1,11 @@
 flask
 groq
 python-dotenv
+pymongo
 pymupdf
+pytesseract
+pillow
 sentence-transformers
 faiss-cpu
 numpy
 youtube-transcript-api
-supabase

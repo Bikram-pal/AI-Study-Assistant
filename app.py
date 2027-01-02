@@ -13,7 +13,8 @@ from flask import (
     jsonify,
     session,
     redirect,
-    url_for
+    url_for,
+    send_file
 )
 
 from dotenv import load_dotenv
@@ -501,6 +502,41 @@ def list_documents():
     return jsonify({"documents": documents})
 
 
+@app.route("/documents/<document_id>/view", methods=["GET"])
+@login_required
+def view_document(document_id):
+    if not ObjectId.is_valid(document_id):
+        return jsonify({"error": "Invalid document ID."}), 400
+
+    user_id = get_student_id()
+    document = documents_collection.find_one({
+        "_id": ObjectId(document_id),
+        "user_id": user_id
+    })
+
+    if not document:
+        return jsonify({"error": "Document not found."}), 404
+
+    file_path_value = document.get("file_path")
+    if not file_path_value:
+        return jsonify({"error": "PDF file is not available."}), 404
+
+    file_path = Path(file_path_value).resolve()
+    student_folder = (UPLOAD_FOLDER / user_id).resolve()
+
+    # Prevent reading any file outside this student's upload folder.
+    if student_folder not in file_path.parents or not file_path.is_file():
+        return jsonify({"error": "PDF file is not available."}), 404
+
+    filename = document.get("filename", "document.pdf")
+    return send_file(
+        file_path,
+        mimetype="application/pdf",
+        as_attachment=False,
+        download_name=filename
+    )
+
+
 @app.route("/documents/<document_id>", methods=["DELETE"])
 @login_required
 def delete_document(document_id):
@@ -757,7 +793,7 @@ Answer accurately. Do not invent missing source details.
 
         source_details = []
         for source_info in grouped_sources.values():
-            preview = "\\n\\n".join(source_info.pop("preview_parts"))
+            preview = "\n\n".join(source_info.pop("preview_parts"))
             source_info["preview"] = preview[:2500]
             source_info["preview_truncated"] = len(preview) > 2500
             source_details.append(source_info)

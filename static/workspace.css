@@ -443,6 +443,19 @@ a.ws-material-name:hover {
     overflow-wrap: anywhere;
 }
 
+.sidebar nav button.sidebar-logout-btn {
+    margin-top: 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0 0 9px 9px;
+    padding-top: 18px;
+    color: #f6b8b8;
+}
+
+.sidebar nav button.sidebar-logout-btn:hover {
+    background: rgba(214, 72, 72, 0.22);
+    color: #ffffff;
+}
+
 /* Responsive */
 
 @media (max-width: 960px) {
@@ -452,6 +465,13 @@ a.ws-material-name:hover {
 }
 
 @media (max-width: 768px) {
+    .sidebar nav button.sidebar-logout-btn {
+        margin-top: 0;
+        border-top: none;
+        border-radius: 9px;
+        padding-top: 10px;
+    }
+
     #workspace {
         padding: 18px;
     }

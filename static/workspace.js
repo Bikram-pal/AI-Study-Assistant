@@ -44,6 +44,16 @@
         );
     }
 
+    function buildPdfViewUrl(documentId, page) {
+        if (!documentId) return null;
+        const base = `/documents/${encodeURIComponent(documentId)}/view`;
+        const pageNum = Number(page);
+        if (Number.isInteger(pageNum) && pageNum > 0) {
+            return `${base}#page=${pageNum}`;
+        }
+        return base;
+    }
+
     function renderSafeMarkdown(text) {
         if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
             return DOMPurify.sanitize(marked.parse(text || ""));
@@ -356,7 +366,16 @@
             const info = document.createElement("div");
             info.className = "ws-material-info";
 
-            const name = document.createElement("span");
+            const pdfUrl = buildPdfViewUrl(pdf.document_id);
+            let name;
+            if (pdfUrl) {
+                name = document.createElement("a");
+                name.href = pdfUrl;
+                name.target = "_blank";
+                name.rel = "noopener noreferrer";
+            } else {
+                name = document.createElement("span");
+            }
             name.className = "ws-material-name";
             name.textContent = `📄 ${pdf.filename}`;
 
@@ -616,6 +635,19 @@
                 src.label || `${src.filename || "PDF"} — Page ${src.page ?? "Unknown"}`;
             details.appendChild(summary);
 
+            const pdfUrl = buildPdfViewUrl(src.document_id, src.page);
+            if (pdfUrl) {
+                const link = document.createElement("a");
+                link.className = "ws-citation-link";
+                link.href = pdfUrl;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.textContent = src.page
+                    ? `Open page ${src.page} in PDF ↗`
+                    : "Open PDF ↗";
+                details.appendChild(link);
+            }
+
             if (src.preview) {
                 const preview = document.createElement("p");
                 preview.className = "ws-citation-preview";
@@ -811,6 +843,19 @@
             }
         });
         el("wsClearChatBtn")?.addEventListener("click", handleClearChat);
+
+        const logoutBtn = el("sidebarLogoutButton");
+        logoutBtn?.addEventListener("click", async () => {
+            if (!window.confirm("Log out of AI Study Assistant?")) return;
+            logoutBtn.disabled = true;
+            try {
+                const data = await apiRequest("/logout", { method: "POST" });
+                window.location.href = data.redirect || "/login";
+            } catch (error) {
+                window.alert("Logout failed: " + error.message);
+                logoutBtn.disabled = false;
+            }
+        });
 
         loadFolders();
     });
