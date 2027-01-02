@@ -51,7 +51,12 @@
           <span class="nav-label">Study Materials</span>
         </button>
         <button type="button" class="nav-item" data-page="youtube" id="youtubeNavButton" title="YouTube Learning" onclick="showPage('youtube')">
-          <i data-lucide="youtube"></i>
+          <span class="youtube-logo youtube-logo--nav" aria-hidden="true">
+            <svg viewBox="0 0 28 20" role="img">
+              <rect width="28" height="20" rx="5" fill="#5367e8"></rect>
+              <path d="M11.2 6.1 18.4 10l-7.2 3.9V6.1Z" fill="#ffffff"></path>
+            </svg>
+          </span>
           <span class="nav-label">YouTube Learning</span>
         </button>
         <button type="button" class="nav-item" data-page="assignment" id="assignmentNavButton" title="Assignment Help (PDF Chat)" onclick="showPage('assignment')">
@@ -85,9 +90,11 @@
       <section id="home" class="page active">
         <div class="dash-hero">
           <div class="dash-hero-text">
+            <span class="dash-hero-eyebrow">STUDENT OVERVIEW</span>
             <h1 id="dashWelcomeHeading">Welcome back</h1>
             <p>Your PDFs, YouTube lectures, and AI study conversations in one place.</p>
           </div>
+          <div class="dash-hero-date" id="dashHeroDate"></div>
           <div class="dash-profile-chip">
             <div class="dash-avatar" id="dashAvatar">S</div>
             <div class="dash-profile-meta">
@@ -106,7 +113,14 @@
             </div>
           </div>
           <div class="stat-card">
-            <div class="stat-icon rose"><i data-lucide="youtube"></i></div>
+            <div class="stat-icon rose youtube-stat-icon" aria-hidden="true">
+              <span class="youtube-logo">
+                <svg viewBox="0 0 28 20" role="img">
+                  <rect width="28" height="20" rx="5" fill="#5367e8"></rect>
+                  <path d="M11.2 6.1 18.4 10l-7.2 3.9V6.1Z" fill="#ffffff"></path>
+                </svg>
+              </span>
+            </div>
             <div class="stat-info">
               <span>YouTube Lectures</span>
               <strong id="statTotalVideos">—</strong>
@@ -150,7 +164,12 @@
             <small>Grounded page citations</small>
           </button>
           <button type="button" class="quick-action-btn" onclick="showPage('youtube')">
-            <i data-lucide="play-circle"></i>
+            <span class="youtube-logo youtube-logo--action" aria-hidden="true">
+              <svg viewBox="0 0 28 20" role="img">
+                <rect width="28" height="20" rx="5" fill="#5367e8"></rect>
+                <path d="M11.2 6.1 18.4 10l-7.2 3.9V6.1Z" fill="#ffffff"></path>
+              </svg>
+            </span>
             <strong>Learn from YouTube</strong>
             <small>Instant transcript Q&amp;A</small>
           </button>
@@ -218,6 +237,12 @@
               <div class="ws-topbar-left">
                 <button type="button" id="ytOpenBtn" class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn">☰ Chats</button>
                 <div class="ws-title-group">
+                  <span class="youtube-logo youtube-logo--title" aria-hidden="true">
+                    <svg viewBox="0 0 28 20" role="img">
+                      <rect width="28" height="20" rx="5" fill="#5367e8"></rect>
+                      <path d="M11.2 6.1 18.4 10l-7.2 3.9V6.1Z" fill="#ffffff"></path>
+                    </svg>
+                  </span>
                   <h2 id="ytActiveTitle" class="ws-active-conv-title">New Chat</h2>
                   <span id="ytContextPill" class="ws-folder-pill">No lecture selected</span>
                 </div>

@@ -88,6 +88,13 @@
         if (el("dashWelcomeHeading")) {
             el("dashWelcomeHeading").textContent = `Welcome back, ${firstName}`;
         }
+        if (el("dashHeroDate")) {
+            el("dashHeroDate").textContent = new Date().toLocaleDateString(undefined, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+            });
+        }
         if (el("dashAvatar")) el("dashAvatar").textContent = initials(fullName);
         if (el("dashProfileName")) el("dashProfileName").textContent = fullName;
         if (el("dashProfileEmail")) el("dashProfileEmail").textContent = email;
