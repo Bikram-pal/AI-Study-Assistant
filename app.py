@@ -114,7 +114,8 @@ def get_pdf_store():
                 store.add_pdf(
                     file_path.read_bytes(),
                     record.get("filename", file_path.name),
-                    document_id=str(record["_id"])
+                    document_id=str(record["_id"]),
+                    cache_path=file_path.with_suffix(".textcache.json")
                 )
             except Exception as error:
                 print(
@@ -414,7 +415,8 @@ def upload_file():
             chunk_count = store.add_pdf(
                 pdf_data,
                 original_filename,
-                document_id=document_id
+                document_id=document_id,
+                cache_path=saved_path.with_suffix(".textcache.json")
             )
 
             documents_collection.update_one(
@@ -435,6 +437,11 @@ def upload_file():
         except Exception as error:
             if saved_path and saved_path.exists():
                 saved_path.unlink()
+
+            if saved_path:
+                cache_path = saved_path.with_suffix(".textcache.json")
+                if cache_path.exists():
+                    cache_path.unlink()
 
             if document_id:
                 documents_collection.delete_one({
@@ -495,8 +502,13 @@ def delete_document(document_id):
         student_folder = (UPLOAD_FOLDER / user_id).resolve()
 
         # Never delete a path outside this student's upload directory.
-        if student_folder in file_path.parents and file_path.is_file():
-            file_path.unlink()
+        if student_folder in file_path.parents:
+            if file_path.is_file():
+                file_path.unlink()
+
+            cache_path = file_path.with_suffix(".textcache.json")
+            if cache_path.is_file():
+                cache_path.unlink()
 
     documents_collection.delete_one({
         "_id": ObjectId(document_id),

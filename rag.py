@@ -1,6 +1,8 @@
 
 import re
 import os
+import json
+import hashlib
 import pymupdf
 import faiss
 import numpy as np
@@ -138,93 +140,100 @@ class DocumentStore:
 
         return "\n".join(normalized)
 
-    def add_pdf(self, pdf_data, filename, document_id=None):
-        document = pymupdf.open(
-            stream=pdf_data,
-            filetype="pdf"
-        )
+    def add_pdf(self, pdf_data, filename, document_id=None, cache_path=None):
+        """Add a PDF to FAISS, reusing verified extracted page text when available."""
+        pdf_hash = hashlib.sha256(pdf_data).hexdigest()
+        page_texts = None
+        cache_file = os.fspath(cache_path) if cache_path else None
 
-        new_chunks = []
+        # Reuse cached extraction only when its fingerprint and format match.
+        if cache_file and os.path.isfile(cache_file):
+            try:
+                with open(cache_file, "r", encoding="utf-8") as cache:
+                    cached = json.load(cache)
+                if (
+                    cached.get("version") == 1
+                    and cached.get("sha256") == pdf_hash
+                    and isinstance(cached.get("pages"), list)
+                ):
+                    page_texts = cached["pages"]
+                    print(f"Using saved text cache for {filename}; OCR skipped.")
+            except (OSError, ValueError, TypeError) as error:
+                print(f"PDF text cache ignored for {filename}: {type(error).__name__}")
 
-        try:
-            for page_number, page in enumerate(
-                document,
-                start=1
-            ):
-                page_text = page.get_text().strip()
-
-                if self.needs_ocr(page_text):
-                    print(
-                        f"Running OCR on {filename}, "
-                        f"page {page_number}..."
-                    )
-
-                    ocr_text = self.extract_ocr_text(page)
-
-                    # Prefer OCR for exercise pages when useful.
-                    if ocr_text:
-                        if (
+        # Cache miss: extract text/OCR once and save the processed page text.
+        if page_texts is None:
+            document = pymupdf.open(stream=pdf_data, filetype="pdf")
+            page_texts = []
+            try:
+                for page_number, page in enumerate(document, start=1):
+                    page_text = page.get_text().strip()
+                    if self.needs_ocr(page_text):
+                        print(f"Running OCR on {filename}, page {page_number}...")
+                        ocr_text = self.extract_ocr_text(page)
+                        if ocr_text and (
                             re.search(
                                 r"candidate keys|functional dependencies|8\.6",
                                 page_text,
                                 re.IGNORECASE
-                            )
-                            or len(ocr_text) > len(page_text)
+                            ) or len(ocr_text) > len(page_text)
                         ):
                             page_text = ocr_text
 
-                # Repair dependency notation on exercise pages.
-                if re.search(
-                    r"\b8\.6\b",
-                    page_text
-                ):
-                    page_text = self.normalize_dependencies(
-                        page_text
-                    )
+                    if re.search(r"\b8\.6\b", page_text):
+                        page_text = self.normalize_dependencies(page_text)
+                    page_texts.append(page_text)
+            finally:
+                document.close()
 
-                if not page_text:
-                    continue
+            if cache_file:
+                temporary_cache = cache_file + ".tmp"
+                try:
+                    os.makedirs(os.path.dirname(os.path.abspath(cache_file)), exist_ok=True)
+                    with open(temporary_cache, "w", encoding="utf-8") as cache:
+                        json.dump(
+                            {"version": 1, "sha256": pdf_hash, "pages": page_texts},
+                            cache,
+                            ensure_ascii=False
+                        )
+                    os.replace(temporary_cache, cache_file)
+                    print(f"Saved extracted-text cache for {filename}.")
+                except OSError as error:
+                    print(f"Could not save PDF text cache for {filename}: {type(error).__name__}")
+                    try:
+                        if os.path.exists(temporary_cache):
+                            os.remove(temporary_cache)
+                    except OSError:
+                        pass
 
-                for chunk in self.split_text(page_text):
-                    new_chunks.append({
-                        "filename": filename,
-                        "document_id": document_id,
-                        "page": page_number,
-                        "text": chunk
-                    })
-
-        finally:
-            document.close()
+        new_chunks = []
+        for page_number, page_text in enumerate(page_texts, start=1):
+            if not isinstance(page_text, str) or not page_text.strip():
+                continue
+            for chunk in self.split_text(page_text):
+                new_chunks.append({
+                    "filename": filename,
+                    "document_id": document_id,
+                    "page": page_number,
+                    "text": chunk
+                })
 
         if not new_chunks:
-            raise ValueError(
-                "No readable text found in this PDF."
-            )
+            raise ValueError("No readable text found in this PDF.")
 
-        texts = [
-            item["text"] for item in new_chunks
-        ]
-
+        texts = [item["text"] for item in new_chunks]
         embeddings = self.model.encode(
             texts,
             convert_to_numpy=True,
             normalize_embeddings=True,
             show_progress_bar=False
         )
-
-        embeddings = np.asarray(
-            embeddings,
-            dtype="float32"
-        )
+        embeddings = np.asarray(embeddings, dtype="float32")
 
         if self.index is None:
-            self.index = faiss.IndexFlatIP(
-                embeddings.shape[1]
-            )
-
+            self.index = faiss.IndexFlatIP(embeddings.shape[1])
         self.index.add(embeddings)
         self.chunks.extend(new_chunks)
-
         return len(new_chunks)
 
     def remove_pdf(self, document_id):
