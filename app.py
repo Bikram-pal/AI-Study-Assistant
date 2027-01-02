@@ -1329,6 +1329,31 @@ Answer clearly using Markdown. Do not invent missing source details.
     }, None
 
 
+def ensure_youtube_answer_is_english(answer_text):
+    if not re.search(r"[\u0900-\u097f]", answer_text or ""):
+        return answer_text
+
+    completion = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Translate the supplied study answer completely into natural English. "
+                    "Do not leave Hindi or Devanagari text in the result. Preserve all "
+                    "Markdown formatting, technical terms, and exact timestamp citations."
+                ),
+            },
+            {"role": "user", "content": answer_text},
+        ],
+        temperature=0.1,
+        max_completion_tokens=4000,
+        reasoning_effort="low",
+    )
+    translated = completion.choices[0].message.content or ""
+    return translated.strip() or answer_text
+
+
 def run_youtube_conversation_rag(user_id, question, prompt_history, conversation):
     """YouTube Learning handler plugged into the unified conversation backend."""
     video_id = conversation.get("video_id")
@@ -1424,7 +1449,7 @@ Rules:
 3. Preserve technical terms; use examples and code/pseudocode when helpful.
 4. Never invent statements, formulas, or timestamps supposedly made by the lecturer.
 5. Cite relevant moments inline using the exact label provided (e.g., "{title} — MM:SS").
-6. If the transcript is in Hindi or another non-English language, understand it directly and answer in the language of the student's question while keeping exact timestamp citations.
+6. If the transcript is in Hindi or another non-English language, translate every relevant sentence into English before answering. Do not copy Hindi or other non-English sentences into the answer. Write the entire response in English, while preserving exact technical terms and timestamp citations.
 7. Auto-generated captions may contain minor transcription typos; infer technical terms carefully from context.
 8. If the transcript does not contain enough information, say so clearly.
 
@@ -1445,7 +1470,9 @@ STUDENT QUESTION:
                 "role": "system",
                 "content": (
                     "You are a helpful AI lecture tutor. Ground your answer in the "
-                    "supplied YouTube transcript, cite timestamps accurately, and use Markdown."
+                    "supplied YouTube transcript, cite timestamps accurately, and use Markdown. "
+                    "Translate Hindi or other non-English transcript text into English and "
+                    "always write the complete response in English."
                 ),
             },
             {"role": "user", "content": prompt},
@@ -1458,6 +1485,7 @@ STUDENT QUESTION:
     answer = completion.choices[0].message.content or ""
     if not answer.strip():
         return None, (jsonify({"error": "Groq returned an empty YouTube answer."}), 502)
+    answer = ensure_youtube_answer_is_english(answer)
 
     has_evidence = not _answer_reports_missing(answer)
     return {

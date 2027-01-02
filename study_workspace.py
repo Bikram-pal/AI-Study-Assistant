@@ -1068,6 +1068,32 @@ def _has_non_latin_text(text):
     return bool(re.search(r"[\u0900-\u097f\u0600-\u06ff\u0980-\u09ff\u0b80-\u0bff\u0c00-\u0c7f]", text or ""))
 
 
+def _ensure_workspace_answer_is_english(answer_text):
+    if not re.search(r"[\u0900-\u097f]", answer_text or ""):
+        return answer_text
+
+    completion = _groq_client.chat.completions.create(
+        model=GROQ_MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Translate the supplied study answer completely into natural English. "
+                    "Do not leave Hindi or Devanagari text in the result. Preserve all "
+                    "Markdown formatting, technical terms, lecture titles, and exact "
+                    "timestamp or page citations."
+                ),
+            },
+            {"role": "user", "content": answer_text},
+        ],
+        temperature=0.1,
+        max_completion_tokens=4000,
+        reasoning_effort="low",
+    )
+    translated = completion.choices[0].message.content or ""
+    return translated.strip() or answer_text
+
+
 def _uses_cross_lingual_youtube(video_meta_map, yt_results):
     if any(_is_non_english_video(meta) for meta in video_meta_map.values()):
         return True
@@ -1120,7 +1146,7 @@ GROUNDING RULES
 5. Cite sources inline using the exact labels provided (for example: "<filename> — Page <number>" for PDFs, or "<lecture title> — <MM:SS>" for YouTube lectures).
 6. Previous conversation is for follow-up context only; it is NOT source evidence.
 7. Use clear, well-structured Markdown suitable for a student.
-8. If a lecture transcript is in Hindi or another non-English language, understand it directly and respond clearly in the language of the student's question while keeping the exact lecture title and timestamp citations.
+8. If a lecture transcript is in Hindi or another non-English language, translate every relevant sentence into English before answering. Do not copy Hindi or other non-English sentences into the answer. Write the entire response in English while preserving exact technical terms, lecture titles, and timestamp citations.
 9. Auto-generated captions may contain minor speech-to-text errors; interpret technical terms carefully from the surrounding context.
 
 PREVIOUS CONVERSATION (context only):
@@ -1335,7 +1361,9 @@ def workspace_chat(folder_id):
                     "content": (
                         "You are a careful, strictly grounded Study Workspace tutor. "
                         "Answer ONLY using the supplied folder materials. Never invent "
-                        "facts, page numbers, or timestamps. Use clear Markdown."
+                        "facts, page numbers, or timestamps. Use clear Markdown. "
+                        "Translate Hindi or other non-English source text into English "
+                        "and write the complete response in English."
                     ),
                 },
                 {"role": "user", "content": prompt},
@@ -1348,6 +1376,7 @@ def workspace_chat(folder_id):
         answer = completion.choices[0].message.content or ""
         if not answer.strip():
             return jsonify({"error": "AI returned an empty answer. Please try again."}), 502
+        answer = _ensure_workspace_answer_is_english(answer)
 
         has_evidence = not _answer_reports_missing(answer)
         sources = {
@@ -1818,7 +1847,9 @@ def _run_folder_rag(user_id, folder, question, mode, prompt_history):
                 "content": (
                     "You are a careful, strictly grounded Study Workspace tutor. "
                     "Answer ONLY using the supplied folder materials. Never invent "
-                    "facts, page numbers, or timestamps. Use clear Markdown."
+                    "facts, page numbers, or timestamps. Use clear Markdown. "
+                    "Translate Hindi or other non-English source text into English "
+                    "and write the complete response in English."
                 ),
             },
             {"role": "user", "content": prompt},
@@ -1834,6 +1865,7 @@ def _run_folder_rag(user_id, folder, question, mode, prompt_history):
             jsonify({"error": "AI returned an empty answer. Please try again."}),
             502,
         )
+    answer = _ensure_workspace_answer_is_english(answer)
 
     has_evidence = not _answer_reports_missing(answer)
     sources = {
