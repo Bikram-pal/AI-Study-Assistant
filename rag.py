@@ -8,7 +8,7 @@ import faiss
 import numpy as np
 import pytesseract
 
-from PIL import Image
+from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from io import BytesIO
 from sentence_transformers import SentenceTransformer
 
@@ -68,21 +68,81 @@ class DocumentStore:
 
         return any(term in lower_text for term in important_terms)
 
+    def _ocr_quality_score(self, text):
+        """Estimate OCR readability without discarding technical notation."""
+        if not text or not text.strip():
+            return -1.0
+
+        cleaned = text.strip()
+        visible = [char for char in cleaned if not char.isspace()]
+        if not visible:
+            return -1.0
+
+        letters = sum(char.isalpha() for char in visible)
+        digits = sum(char.isdigit() for char in visible)
+        useful_symbols = sum(char in ".,:;!?()[]{}+-=<>→←/\\\\%_'\\" for char in visible)
+        replacement = cleaned.count("\\ufffd")
+        words = re.findall(r"[A-Za-z]{2,}", cleaned)
+
+        # Reward readable words and meaningful technical symbols; penalize
+        # replacement characters and pages dominated by random punctuation.
+        return (
+            (letters / len(visible)) * 5.0
+            + min(len(words), 120) * 0.025
+            + min(digits, 80) * 0.008
+            + (useful_symbols / len(visible)) * 0.5
+            - replacement * 2.0
+        )
+
     def extract_ocr_text(self, page):
+        """OCR a page using cleaned image variants and several layout modes."""
         try:
             pix = page.get_pixmap(
-                matrix=pymupdf.Matrix(3, 3),
+                matrix=pymupdf.Matrix(4, 4),
                 alpha=False
             )
+            original = Image.open(BytesIO(pix.tobytes("png"))).convert("L")
 
-            image = Image.open(
-                BytesIO(pix.tobytes("png"))
+            # Prepare separate versions: enhanced grayscale and a denoised,
+            # high-contrast binary image. Keeping both helps with mixed scans.
+            enhanced = ImageOps.autocontrast(original)
+            enhanced = enhanced.filter(ImageFilter.MedianFilter(size=3))
+            enhanced = ImageEnhance.Contrast(enhanced).enhance(1.35)
+            enhanced = ImageEnhance.Sharpness(enhanced).enhance(1.6)
+
+            thresholded = enhanced.point(
+                lambda pixel: 255 if pixel > 175 else 0,
+                mode="1"
+            ).convert("L")
+
+            candidates = []
+            for image_variant in (enhanced, thresholded):
+                for page_mode in (3, 4, 6):
+                    try:
+                        text = pytesseract.image_to_string(
+                            image_variant,
+                            config=f"--oem 3 --psm {page_mode}"
+                        ).strip()
+                        if text:
+                            candidates.append(
+                                (self._ocr_quality_score(text), text)
+                            )
+                    except Exception as error:
+                        print(
+                            f"OCR mode {page_mode} failed on page "
+                            f"{page.number + 1}: {error}"
+                        )
+
+            if not candidates:
+                return ""
+
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            best_text = candidates[0][1]
+            print(
+                f"OCR selected the clearest of {len(candidates)} "
+                f"preprocessing/layout results for page {page.number + 1}."
             )
-
-            return pytesseract.image_to_string(
-                image,
-                config="--psm 6"
-            ).strip()
+            return best_text
 
         except Exception as error:
             print(
@@ -152,7 +212,7 @@ class DocumentStore:
                 with open(cache_file, "r", encoding="utf-8") as cache:
                     cached = json.load(cache)
                 if (
-                    cached.get("version") == 1
+                    cached.get("version") == 3
                     and cached.get("sha256") == pdf_hash
                     and isinstance(cached.get("pages"), list)
                 ):
@@ -171,12 +231,13 @@ class DocumentStore:
                     if self.needs_ocr(page_text):
                         print(f"Running OCR on {filename}, page {page_number}...")
                         ocr_text = self.extract_ocr_text(page)
+                        # Keep native PDF text unless OCR is measurably clearer.
+                        # This prevents good embedded text from being replaced
+                        # by noisier OCR output merely because a topic matched.
                         if ocr_text and (
-                            re.search(
-                                r"candidate keys|functional dependencies|8\.6",
-                                page_text,
-                                re.IGNORECASE
-                            ) or len(ocr_text) > len(page_text)
+                            not page_text
+                            or self._ocr_quality_score(ocr_text)
+                            > self._ocr_quality_score(page_text) + 0.15
                         ):
                             page_text = ocr_text
 
@@ -192,7 +253,7 @@ class DocumentStore:
                     os.makedirs(os.path.dirname(os.path.abspath(cache_file)), exist_ok=True)
                     with open(temporary_cache, "w", encoding="utf-8") as cache:
                         json.dump(
-                            {"version": 1, "sha256": pdf_hash, "pages": page_texts},
+                            {"version": 3, "sha256": pdf_hash, "pages": page_texts},
                             cache,
                             ensure_ascii=False
                         )
@@ -291,6 +352,61 @@ class DocumentStore:
             / len(question_words)
         )
 
+    def extract_closure_target(self, question):
+        """Return the requested attribute set for an attribute-closure question."""
+        if not re.search(r"\bclosure\b|\bclosed\b", question, re.IGNORECASE) and not re.search(r"\b[A-Z](?:\s*,\s*[A-Z])*\s*\+", question):
+            return None
+
+        # Prefer an explicitly named set/attribute after wording such as
+        # "closure of A" or "attribute closure of {A, B}".
+        phrase = re.search(
+            r"\bclosure\s+of\s+(?:the\s+)?(?:attribute\s+set\s+)?"
+            r"(\{\s*[A-Z](?:\s*,\s*[A-Z])*\s*\}|[A-Z](?:\s*,\s*[A-Z])*)",
+            question,
+            re.IGNORECASE
+        )
+        candidate = phrase.group(1) if phrase else None
+
+        if candidate is None:
+            notation = re.search(
+                r"(\{\s*[A-Z](?:\s*,\s*[A-Z])*\s*\}|[A-Z])\s*\+",
+                question
+            )
+            candidate = notation.group(1) if notation else None
+
+        if candidate is None:
+            return None
+
+        attributes = re.findall(r"[A-Z]", candidate.upper())
+        return tuple(sorted(set(attributes))) if attributes else None
+
+    def closure_target_score(self, target, text):
+        """Score whether a passage discusses the exact requested closure set."""
+        if not target:
+            return 0.0
+
+        normalized = re.sub(r"\s+", " ", text.upper())
+        target_text = r"\s*,\s*".join(re.escape(item) for item in target)
+        target_set = r"(?:\{\s*" + target_text + r"\s*\}|\b" + "".join(target) + r"\b)"
+
+        patterns = [
+            r"\bCLOSURE\s+OF\s+" + target_set,
+            r"\b" + re.escape("".join(target)) + r"\s*\+"
+        ]
+        if any(re.search(pattern, normalized) for pattern in patterns):
+            return 1.0
+
+        # A clearly stated different closure target is negative evidence.
+        other_targets = re.findall(
+            r"\bCLOSURE\s+OF\s+(\{\s*[A-Z](?:\s*,\s*[A-Z])*\s*\}|[A-Z](?:\s*,\s*[A-Z])*)",
+            normalized
+        )
+        for other in other_targets:
+            other_attributes = tuple(sorted(set(re.findall(r"[A-Z]", other))))
+            if other_attributes and other_attributes != target:
+                return -1.0
+        return 0.0
+
     def search(self, question, top_k=5):
         if self.index is None or not self.chunks:
             return []
@@ -300,28 +416,13 @@ class DocumentStore:
             convert_to_numpy=True,
             normalize_embeddings=True
         )
+        query_embedding = np.asarray(query_embedding, dtype="float32")
 
-        query_embedding = np.asarray(
-            query_embedding,
-            dtype="float32"
-        )
-
-        candidate_count = min(
-            max(top_k * 5, 20),
-            len(self.chunks)
-        )
-
-        scores, indices = self.index.search(
-            query_embedding,
-            candidate_count
-        )
+        candidate_count = min(max(top_k * 5, 20), len(self.chunks))
+        scores, indices = self.index.search(query_embedding, candidate_count)
 
         semantic_results = {}
-
-        for score, chunk_index in zip(
-            scores[0],
-            indices[0]
-        ):
+        for score, chunk_index in zip(scores[0], indices[0]):
             if chunk_index >= 0:
                 semantic_results[int(chunk_index)] = float(score)
 
@@ -330,61 +431,37 @@ class DocumentStore:
             question,
             re.IGNORECASE
         )
-
         if not exercise_match:
-            exercise_match = re.search(
-                r"\b(\d+\.\d+)\b",
-                question
-            )
-
-        exercise_number = (
-            exercise_match.group(1)
-            if exercise_match else None
-        )
+            exercise_match = re.search(r"\b(\d+\.\d+)\b", question)
+        exercise_number = exercise_match.group(1) if exercise_match else None
 
         exact_indices = set()
-
         if exercise_number:
             pattern = re.compile(
-                r"(?<!\d)(?:exercise\s*)?"
-                + re.escape(exercise_number)
-                + r"(?!\d)",
+                r"(?<!\d)(?:exercise\s*)?" + re.escape(exercise_number) + r"(?!\d)",
                 re.IGNORECASE
             )
-
             for i, chunk in enumerate(self.chunks):
                 if pattern.search(chunk["text"]):
                     exact_indices.add(i)
 
-        candidate_indices = (
-            set(semantic_results) | exact_indices
-        )
-
+        closure_target = self.extract_closure_target(question)
+        candidate_indices = set(semantic_results) | exact_indices
         ranked_results = []
 
         for chunk_index in candidate_indices:
             chunk = self.chunks[chunk_index]
-
-            semantic_score = semantic_results.get(
-                chunk_index,
-                0.0
-            )
-
-            keyword = self.keyword_score(
-                question,
-                chunk["text"]
-            )
-
-            exercise_score = (
-                1.0 if chunk_index in exact_indices else 0.0
-            )
+            semantic_score = semantic_results.get(chunk_index, 0.0)
+            keyword = self.keyword_score(question, chunk["text"])
+            exercise_score = 1.0 if chunk_index in exact_indices else 0.0
+            closure_score = self.closure_target_score(closure_target, chunk["text"])
 
             combined_score = (
-                0.60 * semantic_score
+                0.55 * semantic_score
                 + 0.20 * keyword
-                + 0.20 * exercise_score
+                + 0.15 * exercise_score
+                + 0.35 * closure_score
             )
-
             if exercise_score:
                 combined_score += 0.50
 
@@ -397,14 +474,12 @@ class DocumentStore:
                 "score": float(combined_score),
                 "semantic_score": float(semantic_score),
                 "keyword_score": float(keyword),
-                "exercise_match": bool(exercise_score)
+                "exercise_match": bool(exercise_score),
+                "closure_target": list(closure_target) if closure_target else None,
+                "closure_target_score": float(closure_score)
             })
 
-        ranked_results.sort(
-            key=lambda item: item["score"],
-            reverse=True
-        )
-
+        ranked_results.sort(key=lambda item: item["score"], reverse=True)
         return ranked_results[:top_k]
 
 

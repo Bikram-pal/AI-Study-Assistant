@@ -1,4 +1,3 @@
-
 // ==========================================
 // MARKDOWN RENDERING
 // ==========================================
@@ -12,7 +11,7 @@ function renderMarkdown(text) {
     return DOMPurify.sanitize(marked.parse(text));
 }
 
-function addAIAnswer(chatBox, answerText, sourceText) {
+function addAIAnswer(chatBox, answerText, sourceText, sourceDetails = []) {
     const answer = document.createElement("div");
     answer.className = "ai-message";
 
@@ -32,7 +31,41 @@ function addAIAnswer(chatBox, answerText, sourceText) {
 
     answer.append(heading, content);
 
-    if (sourceText) {
+    if (Array.isArray(sourceDetails) && sourceDetails.length > 0) {
+        const sourceSection = document.createElement("div");
+        sourceSection.className = "answer-source-previews";
+
+        const sourceHeading = document.createElement("strong");
+        sourceHeading.textContent = "📚 PDF sources";
+        sourceSection.appendChild(sourceHeading);
+
+        sourceDetails.forEach(source => {
+            const details = document.createElement("details");
+            details.className = "source-preview";
+
+            const summary = document.createElement("summary");
+            const filename = source.filename || "Study document";
+            const page = source.page ?? "Unknown";
+            summary.textContent = `${filename} — PDF page ${page}`;
+
+            const preview = document.createElement("p");
+            preview.className = "source-preview-text";
+            preview.textContent = source.preview || "No text preview was returned.";
+
+            details.append(summary, preview);
+
+            if (source.preview_truncated) {
+                const note = document.createElement("small");
+                note.className = "source-preview-note";
+                note.textContent = "Preview shortened. Open the PDF to read the full passage.";
+                details.appendChild(note);
+            }
+
+            sourceSection.appendChild(details);
+        });
+
+        answer.appendChild(sourceSection);
+    } else if (sourceText) {
         const sources = document.createElement("small");
         sources.className = "answer-sources";
         sources.textContent = sourceText;
@@ -49,7 +82,6 @@ function addAIAnswer(chatBox, answerText, sourceText) {
 // ==========================================
 
 function shouldShowPDFSources(answerText, data) {
-    // Prefer an explicit backend decision if one is provided.
     if (typeof data.source_used === "boolean") {
         return data.source_used;
     }
@@ -60,8 +92,6 @@ function shouldShowPDFSources(answerText, data) {
 
     const answer = answerText.toLowerCase();
 
-    // Do not display retrieved PDF passages as sources when
-    // the AI explicitly says it answered from general knowledge.
     const generalKnowledgeIndicators = [
         "general knowledge",
         "not from your pdf",
@@ -93,8 +123,8 @@ function shouldShowPDFSources(answerText, data) {
         "not sourced from the supplied pdfs",
         "not sourced from supplied pdfs",
         "cannot cite any dbms-specific content"
-
     ];
+
     return !generalKnowledgeIndicators.some(
         phrase => answer.includes(phrase)
     );
@@ -363,22 +393,19 @@ async function askAI() {
         }
 
         let sourceText = null;
+        let sourceDetails = [];
 
         const showSources = shouldShowPDFSources(data.answer, data);
 
         if (showSources) {
-            if (data.source_details && data.source_details.length > 0) {
-                sourceText = "Retrieved PDF passages: " +
-                    data.source_details.map(source =>
-                        `${source.filename} (PDF page ${source.page})`
-                    ).join(", ");
-
+            if (Array.isArray(data.source_details) && data.source_details.length > 0) {
+                sourceDetails = data.source_details;
             } else if (data.sources && data.sources.length > 0) {
                 sourceText = "Sources: " + data.sources.join(", ");
             }
         }
 
-        addAIAnswer(chatBox, data.answer, sourceText);
+        addAIAnswer(chatBox, data.answer, sourceText, sourceDetails);
         status.textContent = "";
 
     } catch (error) {

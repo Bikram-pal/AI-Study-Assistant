@@ -691,7 +691,8 @@ Answer accurately. Do not invent missing source details.
                 {"role": "user", "content": prompt}
             ],
             temperature=0.1,
-            max_completion_tokens=3500
+            max_completion_tokens=6000,
+            reasoning_effort="low"
         )
 
         answer = completion.choices[0].message.content or ""
@@ -715,13 +716,33 @@ Answer accurately. Do not invent missing source details.
         history.append({"question": question, "answer": answer})
         save_history("pdf_history", history)
 
-        source_details = []
+        # Group retrieved passages by PDF and page so the frontend can
+        # show a useful source preview without exposing the entire PDF text.
+        grouped_sources = {}
         for item in results:
-            source = {"filename": item["filename"], "page": item["page"]}
-            if source not in source_details:
-                source_details.append(source)
+            source_key = (item["filename"], item["page"])
+            if source_key not in grouped_sources:
+                grouped_sources[source_key] = {
+                    "filename": item["filename"],
+                    "page": item["page"],
+                    "preview_parts": []
+                }
 
-        source_used = has_relevant_pdf_evidence(question, results) or bool(exercise_number)
+            passage = item.get("text", "").strip()
+            if passage:
+                grouped_sources[source_key]["preview_parts"].append(passage)
+
+        source_details = []
+        for source_info in grouped_sources.values():
+            preview = "\\n\\n".join(source_info.pop("preview_parts"))
+            source_info["preview"] = preview[:2500]
+            source_info["preview_truncated"] = len(preview) > 2500
+            source_details.append(source_info)
+
+        # The retrieved passages are available for preview even when the
+        # conservative topic-overlap check does not classify them as citations.
+        # Keep source previews distinct from claims that the answer cited them.
+        source_used = bool(source_details)
 
         return jsonify({
             "answer": answer,
@@ -729,7 +750,7 @@ Answer accurately. Do not invent missing source details.
             "sources": list(dict.fromkeys(
                 item["filename"] for item in results
             )) if source_used else [],
-            "source_details": source_details if source_used else [],
+            "source_details": source_details,
             "history_count": len(history)
         })
 
