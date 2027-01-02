@@ -100,6 +100,14 @@
                 copyText(code ? code.textContent : pre.textContent, copyBtn, "Copy");
             });
 
+            if (code && window.hljs && typeof window.hljs.highlightElement === "function") {
+                try {
+                    window.hljs.highlightElement(code);
+                } catch (_) {
+                    // Gracefully skip highlighting on unknown languages.
+                }
+            }
+
             header.append(lang, copyBtn);
             pre.parentNode.insertBefore(wrapper, pre);
             wrapper.append(header, pre);

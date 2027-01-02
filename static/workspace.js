@@ -34,10 +34,24 @@
         folderPdfs: [],
         folderVideos: [],
         allDocuments: [],
+        allFolders: [],
+        folderSearchQuery: "",
         isSubmitting: false,
         searchQuery: "",
         searchTimer: null,
     };
+
+    function subjectIconName(folderName) {
+        const lower = (folderName || "").toLowerCase();
+        if (/dbms|sql|database|data\s*base/.test(lower)) return "database";
+        if (/dsa|data\s*struct|algo|code|python|java|c\+\+|cpp|leetcode/.test(lower)) return "code-2";
+        if (/network|cn\b|tcp|http|socket/.test(lower)) return "network";
+        if (/\bos\b|operating|coa|arch|hardware|micro/.test(lower)) return "cpu";
+        if (/ai\b|ml\b|machine|deep|neural|nlp|llm/.test(lower)) return "brain-circuit";
+        if (/math|calc|prob|stat|discrete|algebra/.test(lower)) return "sigma";
+        if (/web|html|css|react|mern|flask|backend|frontend/.test(lower)) return "globe";
+        return "folder-kanban";
+    }
 
     function el(id) {
         return document.getElementById(id);
@@ -117,6 +131,14 @@
             copyBtn.addEventListener("click", () => {
                 copyText(code ? code.textContent : pre.textContent, copyBtn, "Copy");
             });
+
+            if (code && window.hljs && typeof window.hljs.highlightElement === "function") {
+                try {
+                    window.hljs.highlightElement(code);
+                } catch (_) {
+                    // Gracefully skip highlighting on unknown languages.
+                }
+            }
 
             header.append(lang, copyBtn);
             pre.parentNode.insertBefore(wrapper, pre);
@@ -258,11 +280,18 @@
             const data = await apiRequest("/api/workspace/folders", {
                 method: "GET",
             });
-            renderFolderGrid(data.folders || []);
+            state.allFolders = data.folders || [];
+            renderFolderGrid(filterFolders(state.allFolders, state.folderSearchQuery));
         } catch (error) {
             grid.innerHTML = "";
             setStatus("wsDashboardStatus", error.message, true);
         }
+    }
+
+    function filterFolders(folders, query) {
+        const trimmed = (query || "").trim().toLowerCase();
+        if (!trimmed) return folders;
+        return folders.filter((f) => (f.name || "").toLowerCase().includes(trimmed));
     }
 
     function renderFolderGrid(folders) {
@@ -273,20 +302,41 @@
         if (!folders.length) {
             const empty = document.createElement("p");
             empty.className = "ws-empty";
-            empty.textContent =
-                "No subject folders yet. Create one above (for example, DBMS or Data Structures).";
+            empty.textContent = state.folderSearchQuery
+                ? `No folders matching "${state.folderSearchQuery}".`
+                : "No subject folders yet. Create one above (for example, DBMS or Data Structures).";
             grid.appendChild(empty);
             return;
         }
+
+        const newestId = state.allFolders[0]?.id;
 
         folders.forEach((folder) => {
             const card = document.createElement("article");
             card.className = "ws-folder-card";
 
             const top = document.createElement("div");
+
+            const iconWrap = document.createElement("div");
+            iconWrap.className = "ws-folder-icon-wrap";
+            const iconEl = document.createElement("i");
+            iconEl.setAttribute("data-lucide", subjectIconName(folder.name));
+            iconWrap.appendChild(iconEl);
+
+            const titleRow = document.createElement("div");
+            titleRow.className = "ws-folder-title-row";
+
             const title = document.createElement("div");
             title.className = "ws-folder-card-title";
             title.textContent = folder.name;
+            titleRow.appendChild(title);
+
+            if (folder.id === newestId && state.allFolders.length > 0) {
+                const recentTag = document.createElement("span");
+                recentTag.className = "ws-recent-tag";
+                recentTag.textContent = "Recent";
+                titleRow.appendChild(recentTag);
+            }
 
             const badges = document.createElement("div");
             badges.className = "ws-badges";
@@ -300,7 +350,7 @@
             ytBadge.textContent = `${folder.youtube_count || 0} Video${folder.youtube_count === 1 ? "" : "s"}`;
 
             badges.append(pdfBadge, ytBadge);
-            top.append(title, badges);
+            top.append(iconWrap, titleRow, badges);
 
             const actions = document.createElement("div");
             actions.className = "ws-card-actions";
@@ -330,6 +380,8 @@
             card.append(top, actions);
             grid.appendChild(card);
         });
+
+        window.refreshIcons?.();
     }
 
     async function handleCreateFolder(event) {
@@ -1354,6 +1406,10 @@
         });
 
         el("wsCreateFolderForm")?.addEventListener("submit", handleCreateFolder);
+        el("wsFolderSearch")?.addEventListener("input", (event) => {
+            state.folderSearchQuery = event.target.value;
+            renderFolderGrid(filterFolders(state.allFolders, state.folderSearchQuery));
+        });
         el("wsBackButton")?.addEventListener("click", showDashboardView);
         el("wsSidebarCollapseBtn")?.addEventListener("click", collapseSidebar);
         el("wsSidebarOpenBtn")?.addEventListener("click", openSidebar);

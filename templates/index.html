@@ -4,46 +4,198 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI Study Assistant</title>
+  <title>Study AI — AI Study Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='design_system.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark.min.css">
 </head>
 
 <body>
   <div class="container">
-    <aside class="sidebar">
-      <h2>📚 Study AI</h2>
-      <nav>
-        <button onclick="showPage('home')">Home</button>
-        <button onclick="showPage('materials')">Study Materials</button>
-        <button onclick="showPage('youtube')" id="youtubeNavButton">YouTube Learning</button>
-        <button onclick="showPage('assignment')" id="assignmentNavButton">Assignment Help</button>
-        <button onclick="showPage('workspace')" id="workspaceNavButton">Study Workspace</button>
-        <button type="button" id="sidebarLogoutButton" class="sidebar-logout-btn">Log out</button>
+    <!-- Mobile Topbar -->
+    <header class="mobile-topbar">
+      <button type="button" id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Open menu">
+        <i data-lucide="menu"></i>
+      </button>
+      <div class="mobile-brand">
+        <i data-lucide="graduation-cap"></i>
+        <span>Study AI</span>
+      </div>
+      <span class="mobile-spacer"></span>
+    </header>
+    <div id="navBackdrop" class="nav-backdrop"></div>
+
+    <!-- Hover-Expand Icon Sidebar (70px -> 250px) -->
+    <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <i data-lucide="graduation-cap"></i>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Study AI</span>
+          <span class="brand-sub">Learning Platform</span>
+        </div>
+      </div>
+
+      <nav class="app-nav">
+        <button type="button" class="nav-item active" data-page="home" title="Home" onclick="showPage('home')">
+          <i data-lucide="layout-dashboard"></i>
+          <span class="nav-label">Home</span>
+        </button>
+        <button type="button" class="nav-item" data-page="materials" title="Study Materials" onclick="showPage('materials')">
+          <i data-lucide="files"></i>
+          <span class="nav-label">Study Materials</span>
+        </button>
+        <button type="button" class="nav-item" data-page="youtube" id="youtubeNavButton" title="YouTube Learning" onclick="showPage('youtube')">
+          <i data-lucide="youtube"></i>
+          <span class="nav-label">YouTube Learning</span>
+        </button>
+        <button type="button" class="nav-item" data-page="assignment" id="assignmentNavButton" title="Assignment Help (PDF Chat)" onclick="showPage('assignment')">
+          <i data-lucide="message-square-text"></i>
+          <span class="nav-label">Assignment Help</span>
+        </button>
+        <button type="button" class="nav-item" data-page="workspace" id="workspaceNavButton" title="Study Workspace" onclick="showPage('workspace')">
+          <i data-lucide="folder-kanban"></i>
+          <span class="nav-label">Study Workspace</span>
+        </button>
       </nav>
+
+      <div class="app-nav-bottom">
+        <button type="button" class="nav-item" data-page="settings" title="Settings" onclick="showPage('settings')">
+          <i data-lucide="settings"></i>
+          <span class="nav-label">Settings</span>
+        </button>
+        <button type="button" class="nav-item" data-page="profile" title="Profile" onclick="showPage('profile')">
+          <i data-lucide="user-circle"></i>
+          <span class="nav-label">Profile</span>
+        </button>
+        <button type="button" id="sidebarLogoutButton" class="nav-item nav-logout" title="Log out">
+          <i data-lucide="log-out"></i>
+          <span class="nav-label">Logout</span>
+        </button>
+      </div>
     </aside>
 
     <main class="main-content">
+      <!-- HOME DASHBOARD -->
       <section id="home" class="page active">
-        <h1>Welcome to AI Study Assistant 🚀</h1>
-        <p>Your personal AI-powered learning assistant.</p>
+        <div class="dash-hero">
+          <div class="dash-hero-text">
+            <h1 id="dashWelcomeHeading">Welcome back</h1>
+            <p>Your PDFs, YouTube lectures, and AI study conversations in one place.</p>
+          </div>
+          <div class="dash-profile-chip">
+            <div class="dash-avatar" id="dashAvatar">S</div>
+            <div class="dash-profile-meta">
+              <strong id="dashProfileName">Student</strong>
+              <span id="dashProfileEmail">Loading account...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="dash-stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon indigo"><i data-lucide="file-text"></i></div>
+            <div class="stat-info">
+              <span>Total PDFs</span>
+              <strong id="statTotalPdfs">—</strong>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon rose"><i data-lucide="youtube"></i></div>
+            <div class="stat-info">
+              <span>YouTube Lectures</span>
+              <strong id="statTotalVideos">—</strong>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon emerald"><i data-lucide="messages-square"></i></div>
+            <div class="stat-info">
+              <span>Conversations</span>
+              <strong id="statTotalChats">—</strong>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber"><i data-lucide="folder-kanban"></i></div>
+            <div class="stat-info">
+              <span>Subject Folders</span>
+              <strong id="statTotalFolders">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="dashContinueCard" class="continue-card ws-hidden">
+          <div>
+            <small>Continue Learning</small>
+            <strong id="dashContinueTitle">Recent Conversation</strong>
+            <div id="dashContinueMeta" class="ws-count-meta"></div>
+          </div>
+          <button type="button" id="dashContinueBtn">Resume Chat</button>
+        </div>
+
+        <h2 class="dash-section-title"><i data-lucide="zap"></i> Quick Actions</h2>
+        <div class="quick-actions-grid">
+          <button type="button" class="quick-action-btn" onclick="showPage('materials')">
+            <i data-lucide="upload-cloud"></i>
+            <strong>Upload PDF</strong>
+            <small>Add notes or assignments</small>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showPage('assignment')">
+            <i data-lucide="message-square-text"></i>
+            <strong>Ask PDF Tutor</strong>
+            <small>Grounded page citations</small>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showPage('youtube')">
+            <i data-lucide="play-circle"></i>
+            <strong>Learn from YouTube</strong>
+            <small>Instant transcript Q&amp;A</small>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showPage('workspace')">
+            <i data-lucide="folder-plus"></i>
+            <strong>Open Workspace</strong>
+            <small>Organize by subject</small>
+          </button>
+        </div>
+
+        <div class="dash-panels-grid">
+          <div class="dash-panel">
+            <h2 class="dash-section-title"><i data-lucide="book-open"></i> Recently Studied Materials</h2>
+            <div id="dashRecentMaterials" class="dash-list">
+              <p class="dash-empty">Loading materials...</p>
+            </div>
+          </div>
+          <div class="dash-panel">
+            <h2 class="dash-section-title"><i data-lucide="history"></i> Recent Conversations</h2>
+            <div id="dashRecentConversations" class="dash-list">
+              <p class="dash-empty">Loading conversations...</p>
+            </div>
+          </div>
+        </div>
       </section>
 
+      <!-- STUDY MATERIALS -->
       <section id="materials" class="page">
-        <h1>📂 My Study Materials</h1>
-        <p>Upload multiple PDF files for AI learning.</p>
-        <input type="file" id="pdfFile" accept=".pdf" multiple>
-        <button onclick="uploadPDF()">Upload Documents</button>
-        <div id="uploadStatus" role="status"></div>
+        <div class="dash-header-row">
+          <h1>Study Materials</h1>
+          <p class="ws-subtitle">Upload PDFs and assignments once — reuse them across PDF Chat and every Study Workspace folder.</p>
+        </div>
+        <div class="upload-box">
+          <input type="file" id="pdfFile" accept=".pdf" multiple>
+          <button type="button" onclick="uploadPDF()">Upload Documents</button>
+        </div>
+        <div id="uploadStatus" role="status" class="ws-status"></div>
 
-        <h2>📚 My Uploaded PDFs</h2>
-        <p>View and remove documents from your study library.</p>
+        <h2 class="dash-section-title"><i data-lucide="library"></i> My Uploaded PDFs</h2>
         <div id="documentList" aria-live="polite">
           Loading your documents...
         </div>
       </section>
 
+      <!-- YOUTUBE LEARNING -->
       <section id="youtube" class="page ws-chat-page">
         <div class="ws-shell" id="ytShell">
           <div id="ytBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
@@ -76,7 +228,6 @@
               </div>
             </header>
 
-            <!-- Instant YouTube URL Loader (preserved workflow) -->
             <div class="ws-yt-loader-bar">
               <form id="ytUrlLoadForm" class="ws-yt-loader-form">
                 <input type="url" id="ytLoadUrlInput" placeholder="Paste YouTube video URL to learn instantly..." required>
@@ -97,6 +248,7 @@
         </div>
       </section>
 
+      <!-- MAIN PDF CHATBOT (ASSIGNMENT HELP) -->
       <section id="assignment" class="page ws-chat-page">
         <div class="ws-shell" id="pdfShell">
           <div id="pdfBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
@@ -140,13 +292,13 @@
         </div>
       </section>
 
+      <!-- STUDY WORKSPACE -->
       <section id="workspace" class="page">
-        <!-- Dashboard View -->
         <div id="workspaceDashboardView">
           <div class="ws-header">
             <div>
               <h1>Study Workspace</h1>
-              <p class="ws-subtitle">Organize assignments, PDFs, and YouTube lectures into subject folders with a ChatGPT-style AI tutor.</p>
+              <p class="ws-subtitle">Organize assignments, PDFs, and YouTube lectures into subject folders with a dedicated AI tutor.</p>
             </div>
           </div>
 
@@ -161,6 +313,17 @@
             >
             <button type="submit" id="wsCreateFolderBtn">+ Create Folder</button>
           </form>
+
+          <div class="ws-folder-toolbar">
+            <input
+              type="search"
+              id="wsFolderSearch"
+              class="ws-folder-search-input"
+              placeholder="Search subject folders..."
+              aria-label="Search subject folders"
+              autocomplete="off"
+            >
+          </div>
           <p id="wsDashboardStatus" class="ws-status" role="status"></p>
 
           <div id="wsFolderGrid" class="ws-folder-grid" aria-live="polite">
@@ -168,58 +331,33 @@
           </div>
         </div>
 
-        <!-- ChatGPT-Style Folder Workspace View -->
         <div id="workspaceFolderView" class="ws-hidden">
           <div class="ws-shell" id="wsShell">
             <div id="wsSidebarBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
 
-            <!-- Left Conversation History Sidebar -->
             <aside id="wsChatSidebar" class="ws-conv-sidebar" aria-label="Conversation history">
               <div class="ws-conv-sidebar-top">
                 <button type="button" id="wsNewChatBtn" class="ws-new-chat-btn">+ New Chat</button>
-                <button
-                  type="button"
-                  id="wsSidebarCollapseBtn"
-                  class="ws-icon-btn"
-                  title="Collapse sidebar"
-                  aria-label="Collapse conversation sidebar"
-                >⟨</button>
+                <button type="button" id="wsSidebarCollapseBtn" class="ws-icon-btn" title="Collapse sidebar" aria-label="Collapse conversation sidebar">⟨</button>
               </div>
-
               <div class="ws-search-wrap">
-                <input
-                  type="search"
-                  id="wsSearchInput"
-                  class="ws-search-input"
-                  placeholder="Search conversations..."
-                  aria-label="Search conversations"
-                  autocomplete="off"
-                >
+                <input type="search" id="wsSearchInput" class="ws-search-input" placeholder="Search conversations..." aria-label="Search conversations" autocomplete="off">
               </div>
-
               <div id="wsConversationList" class="ws-conv-list" aria-live="polite">
                 <p class="ws-conv-empty">No conversations yet.</p>
               </div>
             </aside>
 
-            <!-- Main Chat Pane -->
             <div class="ws-chat-main">
               <header class="ws-chat-topbar">
                 <div class="ws-topbar-left">
-                  <button
-                    type="button"
-                    id="wsSidebarOpenBtn"
-                    class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn"
-                    title="Show conversation history"
-                    aria-label="Show conversation sidebar"
-                  >☰ Chats</button>
+                  <button type="button" id="wsSidebarOpenBtn" class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn" title="Show conversation history" aria-label="Show conversation sidebar">☰ Chats</button>
                   <button type="button" id="wsBackButton" class="ws-btn-secondary ws-btn-small">← Folders</button>
                   <div class="ws-title-group">
                     <h2 id="wsActiveConvTitle" class="ws-active-conv-title">New Chat</h2>
                     <span id="wsActiveFolderTitle" class="ws-folder-pill">Folder</span>
                   </div>
                 </div>
-
                 <div class="ws-topbar-right">
                   <button type="button" id="wsRenameConvBtn" class="ws-btn-secondary ws-btn-small" title="Rename conversation">Rename</button>
                   <button type="button" id="wsToggleMaterialsBtn" class="ws-btn-secondary ws-btn-small" aria-expanded="false">
@@ -229,7 +367,6 @@
                 </div>
               </header>
 
-              <!-- Collapsible Materials & Folder Management Drawer -->
               <div id="wsMaterialsDrawer" class="ws-materials-drawer ws-hidden">
                 <div class="ws-materials-drawer-head">
                   <div>
@@ -259,25 +396,14 @@
                     <h4>YouTube Lectures</h4>
                     <div id="wsYoutubeList" class="ws-material-list"></div>
                     <form id="wsAddYoutubeForm" class="ws-youtube-form">
-                      <input
-                        type="url"
-                        id="wsYoutubeUrl"
-                        placeholder="Paste YouTube lecture URL..."
-                        required
-                      >
-                      <input
-                        type="text"
-                        id="wsYoutubeTitle"
-                        placeholder="Optional lecture title (e.g., DBMS Lecture 1)"
-                        maxlength="160"
-                      >
+                      <input type="url" id="wsYoutubeUrl" placeholder="Paste YouTube lecture URL..." required>
+                      <input type="text" id="wsYoutubeTitle" placeholder="Optional lecture title (e.g., DBMS Lecture 1)" maxlength="160">
                       <button type="submit" id="wsAddYoutubeBtn">Add Lecture</button>
                     </form>
                   </div>
                 </div>
               </div>
 
-              <!-- Context Mode Selector -->
               <div class="ws-mode-bar">
                 <div class="ws-mode-selector" role="group" aria-label="Context mode">
                   <button type="button" class="ws-mode-btn" data-mode="assignment">Assignment only</button>
@@ -287,34 +413,95 @@
                 <span id="wsModeHint" class="ws-mode-hint">Answering from both PDFs and YouTube transcripts inside this folder.</span>
               </div>
 
-              <!-- Scrollable Conversation Messages -->
               <div id="wsChatBox" class="ws-chat-box" aria-live="polite"></div>
-
-              <!-- Status / Error Toast -->
               <p id="wsChatStatus" class="ws-status ws-chat-status" role="status"></p>
 
-              <!-- Bottom-Docked Composer -->
               <div class="ws-composer">
-                <textarea
-                  id="wsQuestionInput"
-                  rows="1"
-                  placeholder="Ask anything about this folder's materials... (Enter to send, Shift+Enter for new line)"
-                  maxlength="2000"
-                ></textarea>
+                <textarea id="wsQuestionInput" rows="1" placeholder="Ask anything about this folder's materials... (Enter to send, Shift+Enter for new line)" maxlength="2000"></textarea>
                 <button type="button" id="wsAskBtn" class="ws-send-btn">Send</button>
               </div>
             </div>
           </div>
         </div>
       </section>
+
+      <!-- SETTINGS -->
+      <section id="settings" class="page">
+        <div class="surface-card">
+          <h1><i data-lucide="settings"></i> Settings</h1>
+          <p class="ws-subtitle">Customize your Study AI reading and workspace experience.</p>
+
+          <div class="setting-row">
+            <div>
+              <strong>Default Workspace Context Mode</strong>
+              <small>Choose the preferred knowledge source when starting Study Workspace chats.</small>
+            </div>
+            <select id="settingDefaultMode" aria-label="Default Workspace Mode">
+              <option value="both">Both (PDFs + YouTube)</option>
+              <option value="assignment">Assignment only</option>
+              <option value="youtube">YouTube only</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Compact Chat Density</strong>
+              <small>Reduce message padding to view more of your conversation on screen.</small>
+            </div>
+            <input type="checkbox" id="settingCompactMode" aria-label="Compact chat density">
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Keyboard Shortcuts</strong>
+              <small>Press <strong>Enter</strong> to send a message, <strong>Shift + Enter</strong> for a new line.</small>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROFILE -->
+      <section id="profile" class="page">
+        <div class="surface-card">
+          <h1><i data-lucide="user-circle"></i> Profile</h1>
+          <p class="ws-subtitle">Your Study AI student account and activity summary.</p>
+
+          <div class="profile-header-box">
+            <div class="profile-avatar-lg" id="profileAvatarLg">S</div>
+            <div>
+              <strong id="profileFullName" class="profile-name">Student</strong>
+              <div id="profileEmail" class="ws-count-meta">—</div>
+              <span id="profileRole" class="profile-badge">student</span>
+            </div>
+          </div>
+
+          <div class="profile-stats-row">
+            <div class="stat-card">
+              <div class="stat-info"><span>Uploaded PDFs</span><strong id="profileStatPdfs">—</strong></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-info"><span>YouTube Lectures</span><strong id="profileStatVideos">—</strong></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-info"><span>Conversations</span><strong id="profileStatChats">—</strong></div>
+            </div>
+          </div>
+
+          <button type="button" class="ws-btn-secondary" onclick="showPage('home')">Back to Dashboard</button>
+        </div>
+      </section>
     </main>
   </div>
 
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
   <script src="{{ url_for('static', filename='script.js') }}"></script>
+  <script src="{{ url_for('static', filename='ui_shell.js') }}"></script>
+  <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
   <script src="{{ url_for('static', filename='chat_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='conversations.js') }}"></script>
   <script src="{{ url_for('static', filename='workspace.js') }}"></script>

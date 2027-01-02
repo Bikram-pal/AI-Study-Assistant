@@ -39,7 +39,13 @@ from study_workspace import (
 from conversations_backend import conversations_bp, register_chat_handler
 from bson import ObjectId
 from datetime import datetime, timezone
-from mongodb_client import documents_collection, youtube_videos_collection
+from mongodb_client import (
+    documents_collection,
+    youtube_videos_collection,
+    study_folders_collection,
+    study_materials_collection,
+    conversations_collection,
+)
 
 from chat_history import (
     get_history as mongo_get_history,
@@ -215,6 +221,111 @@ def dashboard():
         full_name=session.get("full_name"),
         email=session.get("email")
     )
+
+
+@app.route("/api/dashboard/summary", methods=["GET"])
+@login_required
+def dashboard_summary():
+    """Return real MongoDB counts and recent items for the logged-in student."""
+    user_id = get_student_id()
+
+    try:
+        pdf_records = list(
+            documents_collection.find({"user_id": user_id}).sort("uploaded_at", -1)
+        )
+        video_records = list(
+            youtube_videos_collection.find({"user_id": user_id}).sort("updated_at", -1)
+        )
+        folder_records = list(
+            study_folders_collection.find({"user_id": user_id}).sort("updated_at", -1)
+        )
+        conv_records = list(
+            conversations_collection.find({"user_id": user_id}).sort("updated_at", -1)
+        )
+
+        # Count linked materials per folder in one pass.
+        folder_counts = {}
+        for link in study_materials_collection.find({"user_id": user_id}):
+            fid = link.get("folder_id")
+            if fid not in folder_counts:
+                folder_counts[fid] = {"pdf": 0, "youtube": 0}
+            mtype = link.get("material_type")
+            if mtype in ("pdf", "youtube"):
+                folder_counts[fid][mtype] += 1
+
+        folder_name_map = {
+            str(f["_id"]): f.get("name", "Untitled Folder")
+            for f in folder_records
+        }
+
+        def _iso(val):
+            return val.isoformat() if val else None
+
+        recent_pdfs = [
+            {
+                "id": str(doc["_id"]),
+                "filename": doc.get("filename", "Untitled PDF"),
+                "chunks": doc.get("chunks", 0),
+                "uploaded_at": _iso(doc.get("uploaded_at")),
+            }
+            for doc in pdf_records[:4]
+        ]
+        recent_videos = [
+            {
+                "id": str(v["_id"]),
+                "video_id": v.get("video_id", ""),
+                "title": v.get("title") or f"YouTube Lecture ({v.get('video_id', '')})",
+                "url": v.get("url") or f"https://www.youtube.com/watch?v={v.get('video_id', '')}",
+                "language": v.get("language"),
+                "chunks": v.get("chunks", 0),
+                "updated_at": _iso(v.get("updated_at") or v.get("created_at")),
+            }
+            for v in video_records[:4]
+        ]
+        recent_folders = [
+            {
+                "id": str(f["_id"]),
+                "name": f.get("name", "Untitled Folder"),
+                "pdf_count": folder_counts.get(str(f["_id"]), {}).get("pdf", 0),
+                "youtube_count": folder_counts.get(str(f["_id"]), {}).get("youtube", 0),
+                "updated_at": _iso(f.get("updated_at") or f.get("created_at")),
+            }
+            for f in folder_records[:4]
+        ]
+        recent_conversations = [
+            {
+                "id": str(c["_id"]),
+                "title": c.get("title") or "New Chat",
+                "chat_type": c.get("chat_type") if c.get("chat_type") in ("pdf", "youtube", "workspace") else "workspace",
+                "folder_id": c.get("folder_id"),
+                "folder_name": folder_name_map.get(c.get("folder_id")),
+                "video_title": c.get("video_title"),
+                "updated_at": _iso(c.get("updated_at") or c.get("created_at")),
+            }
+            for c in conv_records[:5]
+        ]
+
+        return jsonify({
+            "user": {
+                "full_name": session.get("full_name") or "Student",
+                "email": session.get("email") or "",
+                "role": session.get("role") or "student",
+            },
+            "stats": {
+                "pdfs": len(pdf_records),
+                "youtube_videos": len(video_records),
+                "conversations": len(conv_records),
+                "folders": len(folder_records),
+            },
+            "recent_pdfs": recent_pdfs,
+            "recent_videos": recent_videos,
+            "recent_folders": recent_folders,
+            "recent_conversations": recent_conversations,
+        })
+
+    except Exception as error:
+        app.logger.error("Dashboard summary error: %s", type(error).__name__)
+        return jsonify({"error": "Could not load dashboard summary."}), 500
 
 
 # ==========================================
