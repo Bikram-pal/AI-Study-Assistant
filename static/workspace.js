@@ -1,5 +1,5 @@
 // ==========================================
-// STUDY WORKSPACE FRONTEND
+// STUDY WORKSPACE — CHATGPT-STYLE FRONTEND
 // Separate from script.js so existing flows remain untouched.
 // ==========================================
 
@@ -16,13 +16,27 @@
         both: "Both",
     };
 
+    const GROUP_CONFIG = [
+        { key: "today", label: "Today" },
+        { key: "yesterday", label: "Yesterday" },
+        { key: "previous_7_days", label: "Previous 7 days" },
+        { key: "older", label: "Older" },
+    ];
+
     const state = {
         activeFolderId: null,
         activeFolderName: "",
+        activeConversationId: null,
+        activeConversationTitle: "New Chat",
         activeMode: "both",
+        conversations: [],
+        messages: [],
         folderPdfs: [],
         folderVideos: [],
         allDocuments: [],
+        isSubmitting: false,
+        searchQuery: "",
+        searchTimer: null,
     };
 
     function el(id) {
@@ -61,6 +75,83 @@
         return null;
     }
 
+    function renderMathIfAvailable(container) {
+        if (typeof renderMathInElement === "function" && container) {
+            try {
+                renderMathInElement(container, {
+                    delimiters: [
+                        { left: "$$", right: "$$", display: true },
+                        { left: "\\[", right: "\\]", display: true },
+                        { left: "$", right: "$", display: false },
+                        { left: "\\(", right: "\\)", display: false },
+                    ],
+                    throwOnError: false,
+                });
+            } catch (_) {
+                // Gracefully ignore math rendering issues.
+            }
+        }
+    }
+
+    function enhanceCodeBlocks(container) {
+        if (!container) return;
+        container.querySelectorAll("pre").forEach((pre) => {
+            if (pre.parentElement?.classList.contains("ws-code-wrapper")) return;
+            const code = pre.querySelector("code");
+            const langMatch = code?.className?.match(/language-([a-zA-Z0-9_+-]+)/);
+            const langLabel = langMatch ? langMatch[1] : "code";
+
+            const wrapper = document.createElement("div");
+            wrapper.className = "ws-code-wrapper";
+
+            const header = document.createElement("div");
+            header.className = "ws-code-header";
+
+            const lang = document.createElement("span");
+            lang.textContent = langLabel;
+
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "ws-code-copy-btn";
+            copyBtn.textContent = "Copy";
+            copyBtn.addEventListener("click", () => {
+                copyText(code ? code.textContent : pre.textContent, copyBtn, "Copy");
+            });
+
+            header.append(lang, copyBtn);
+            pre.parentNode.insertBefore(wrapper, pre);
+            wrapper.append(header, pre);
+        });
+    }
+
+    async function copyText(text, button, defaultLabel) {
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text || "");
+            } else {
+                const temp = document.createElement("textarea");
+                temp.value = text || "";
+                document.body.appendChild(temp);
+                temp.select();
+                document.execCommand("copy");
+                temp.remove();
+            }
+            if (button) {
+                button.textContent = "Copied!";
+                window.setTimeout(() => {
+                    button.textContent = defaultLabel;
+                }, 1500);
+            }
+        } catch (_) {
+            if (button) {
+                button.textContent = "Copy failed";
+                window.setTimeout(() => {
+                    button.textContent = defaultLabel;
+                }, 1500);
+            }
+        }
+    }
+
     async function apiRequest(url, options = {}) {
         const response = await fetch(url, {
             ...options,
@@ -76,13 +167,29 @@
         return data;
     }
 
+    function autoResizeTextarea(textarea) {
+        if (!textarea) return;
+        textarea.style.height = "auto";
+        textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
+    }
+
     // ==========================================
-    // VIEW SWITCHING
+    // VIEW SWITCHING & SIDEBAR DRAWER
     // ==========================================
 
     function showDashboardView() {
         state.activeFolderId = null;
         state.activeFolderName = "";
+        state.activeConversationId = null;
+        state.activeConversationTitle = "New Chat";
+        state.conversations = [];
+        state.messages = [];
+        state.searchQuery = "";
+        const searchInput = el("wsSearchInput");
+        if (searchInput) searchInput.value = "";
+
+        closeMobileDrawer();
+        el("workspace")?.classList.remove("ws-in-folder");
         el("workspaceFolderView")?.classList.add("ws-hidden");
         el("workspaceDashboardView")?.classList.remove("ws-hidden");
         setStatus("wsDashboardStatus", "");
@@ -90,8 +197,47 @@
     }
 
     function showFolderView() {
+        el("workspace")?.classList.add("ws-in-folder");
         el("workspaceDashboardView")?.classList.add("ws-hidden");
         el("workspaceFolderView")?.classList.remove("ws-hidden");
+    }
+
+    function isMobileView() {
+        return window.matchMedia("(max-width: 960px)").matches;
+    }
+
+    function openSidebar() {
+        const shell = el("wsShell");
+        if (!shell) return;
+        if (isMobileView()) {
+            shell.classList.add("mobile-drawer-open");
+            el("wsSidebarBackdrop")?.classList.remove("ws-hidden");
+        } else {
+            shell.classList.remove("sidebar-collapsed");
+        }
+    }
+
+    function collapseSidebar() {
+        const shell = el("wsShell");
+        if (!shell) return;
+        if (isMobileView()) {
+            closeMobileDrawer();
+        } else {
+            shell.classList.add("sidebar-collapsed");
+        }
+    }
+
+    function closeMobileDrawer() {
+        el("wsShell")?.classList.remove("mobile-drawer-open");
+        el("wsSidebarBackdrop")?.classList.add("ws-hidden");
+    }
+
+    function setMaterialsDrawerOpen(open) {
+        const drawer = el("wsMaterialsDrawer");
+        const toggleBtn = el("wsToggleMaterialsBtn");
+        if (!drawer || !toggleBtn) return;
+        drawer.classList.toggle("ws-hidden", !open);
+        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
     }
 
     // ==========================================
@@ -286,19 +432,28 @@
 
     async function openFolder(folderId) {
         state.activeFolderId = folderId;
+        state.activeConversationId = null;
+        state.activeConversationTitle = "New Chat";
+        state.messages = [];
+        state.searchQuery = "";
+        const searchInput = el("wsSearchInput");
+        if (searchInput) searchInput.value = "";
+
         showFolderView();
-        setStatus("wsMaterialsStatus", "Loading folder materials...");
+        setStatus("wsMaterialsStatus", "");
         setStatus("wsChatStatus", "");
         setMode("both");
+        updateActiveHeader();
+        renderMessages();
 
         try {
-            const [detailData, docsData, historyData] = await Promise.all([
+            const [detailData, docsData, convData] = await Promise.all([
                 apiRequest(`/api/workspace/folders/${encodeURIComponent(folderId)}`, {
                     method: "GET",
                 }),
                 apiRequest("/documents", { method: "GET" }),
                 apiRequest(
-                    `/api/workspace/folders/${encodeURIComponent(folderId)}/chat/history`,
+                    `/api/workspace/folders/${encodeURIComponent(folderId)}/conversations`,
                     { method: "GET" }
                 ),
             ]);
@@ -307,25 +462,51 @@
             state.folderPdfs = detailData.pdfs || [];
             state.folderVideos = detailData.youtube_videos || [];
             state.allDocuments = docsData.documents || [];
+            state.conversations = convData.conversations || [];
 
             el("wsActiveFolderTitle").textContent = state.activeFolderName;
             updateFolderCountMeta();
             renderPdfList();
             renderPdfDropdown();
             renderYoutubeList();
-            renderChatHistory(historyData.history || []);
-            setStatus("wsMaterialsStatus", "");
+
+            // Automatically open materials drawer if folder is empty.
+            setMaterialsDrawerOpen(
+                state.folderPdfs.length === 0 && state.folderVideos.length === 0
+            );
+
+            renderConversationSidebar(convData.grouped);
+
+            if (state.conversations.length > 0) {
+                await openConversation(state.conversations[0].id);
+            } else {
+                updateActiveHeader();
+                renderMessages();
+            }
         } catch (error) {
-            setStatus("wsMaterialsStatus", error.message, true);
+            setStatus("wsChatStatus", error.message, true);
         }
     }
 
     function updateFolderCountMeta() {
-        const meta = el("wsActiveFolderCounts");
-        if (!meta) return;
-        const pCount = state.folderPdfs.length;
-        const yCount = state.folderVideos.length;
-        meta.textContent = `${pCount} PDF${pCount === 1 ? "" : "s"} · ${yCount} YouTube lecture${yCount === 1 ? "" : "s"}`;
+        const badge = el("wsActiveFolderCounts");
+        if (!badge) return;
+        badge.textContent = String(state.folderPdfs.length + state.folderVideos.length);
+    }
+
+    function updateActiveHeader() {
+        const titleNode = el("wsActiveConvTitle");
+        if (titleNode) {
+            titleNode.textContent = state.activeConversationTitle || "New Chat";
+        }
+        const folderPill = el("wsActiveFolderTitle");
+        if (folderPill && state.activeFolderName) {
+            folderPill.textContent = state.activeFolderName;
+        }
+        const renameBtn = el("wsRenameConvBtn");
+        if (renameBtn) renameBtn.disabled = !state.activeConversationId;
+        const clearBtn = el("wsClearChatBtn");
+        if (clearBtn) clearBtn.disabled = !state.activeConversationId;
     }
 
     async function refreshFolderMaterials() {
@@ -354,7 +535,7 @@
         if (!state.folderPdfs.length) {
             const empty = document.createElement("p");
             empty.className = "ws-empty";
-            empty.textContent = "No PDFs added to this folder yet.";
+            empty.textContent = "No PDFs added yet.";
             container.appendChild(empty);
             return;
         }
@@ -408,7 +589,7 @@
         placeholder.value = "";
         placeholder.textContent = state.allDocuments.length
             ? "Select an uploaded PDF..."
-            : "No uploaded PDFs yet (upload in Study Materials)";
+            : "Upload PDFs in Study Materials first";
         select.appendChild(placeholder);
 
         state.allDocuments.forEach((doc) => {
@@ -416,7 +597,7 @@
             option.value = doc.id;
             const alreadyAdded = existingIds.has(doc.id);
             option.textContent = alreadyAdded
-                ? `${doc.filename} (already in folder)`
+                ? `${doc.filename} (added)`
                 : doc.filename;
             option.disabled = alreadyAdded;
             select.appendChild(option);
@@ -431,7 +612,7 @@
         if (!state.folderVideos.length) {
             const empty = document.createElement("p");
             empty.className = "ws-empty";
-            empty.textContent = "No YouTube lectures added to this folder yet.";
+            empty.textContent = "No YouTube lectures added yet.";
             container.appendChild(empty);
             return;
         }
@@ -458,7 +639,7 @@
             const meta = document.createElement("span");
             meta.className = "ws-material-meta";
             const transcriptText = video.has_transcript
-                ? `${video.chunks || 0} transcript sections`
+                ? `${video.chunks || 0} sections`
                 : "Transcript missing";
             const langText = video.language ? ` · ${video.language}` : "";
             meta.textContent = `${transcriptText}${langText}`;
@@ -525,10 +706,7 @@
         }
 
         button.disabled = true;
-        setStatus(
-            "wsMaterialsStatus",
-            "Fetching and saving YouTube transcript..."
-        );
+        setStatus("wsMaterialsStatus", "Fetching and saving YouTube transcript...");
 
         try {
             const payload = { url };
@@ -578,7 +756,252 @@
     }
 
     // ==========================================
-    // WORKSPACE CHATBOT & CITATIONS
+    // CONVERSATIONS SIDEBAR (NEW CHAT, SEARCH, RENAME, DELETE)
+    // ==========================================
+
+    async function loadConversations(query = "") {
+        if (!state.activeFolderId) return;
+        const trimmed = (query || "").trim();
+        const qs = trimmed ? `?q=${encodeURIComponent(trimmed)}` : "";
+
+        try {
+            const data = await apiRequest(
+                `/api/workspace/folders/${encodeURIComponent(state.activeFolderId)}/conversations${qs}`,
+                { method: "GET" }
+            );
+            state.conversations = data.conversations || [];
+            renderConversationSidebar(data.grouped);
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    function renderConversationSidebar(grouped) {
+        const list = el("wsConversationList");
+        if (!list) return;
+        list.innerHTML = "";
+
+        const hasAny = state.conversations.length > 0;
+        if (!hasAny) {
+            const empty = document.createElement("p");
+            empty.className = "ws-conv-empty";
+            empty.textContent = state.searchQuery
+                ? `No chats matching "${state.searchQuery}".`
+                : "No conversations yet. Click + New Chat to start.";
+            list.appendChild(empty);
+            return;
+        }
+
+        const groupsObj = grouped || {
+            today: [],
+            yesterday: [],
+            previous_7_days: [],
+            older: state.conversations,
+        };
+
+        GROUP_CONFIG.forEach(({ key, label }) => {
+            const items = groupsObj[key] || [];
+            if (!items.length) return;
+
+            const groupHeading = document.createElement("div");
+            groupHeading.className = "ws-conv-group-label";
+            groupHeading.textContent = label;
+            list.appendChild(groupHeading);
+
+            items.forEach((conv) => {
+                const row = document.createElement("div");
+                row.className = "ws-conv-item";
+                if (conv.id === state.activeConversationId) {
+                    row.classList.add("active");
+                }
+                row.setAttribute("role", "button");
+                row.tabIndex = 0;
+
+                const title = document.createElement("span");
+                title.className = "ws-conv-item-title";
+                title.textContent = conv.title || "New Chat";
+                title.title = conv.title || "New Chat";
+
+                const actions = document.createElement("div");
+                actions.className = "ws-conv-item-actions";
+
+                const renameBtn = document.createElement("button");
+                renameBtn.type = "button";
+                renameBtn.className = "ws-conv-action-btn";
+                renameBtn.title = "Rename conversation";
+                renameBtn.setAttribute("aria-label", "Rename conversation");
+                renameBtn.textContent = "✎";
+                renameBtn.addEventListener("click", (event) => {
+                    event.stopPropagation();
+                    renameConversation(conv.id, conv.title);
+                });
+
+                const deleteBtn = document.createElement("button");
+                deleteBtn.type = "button";
+                deleteBtn.className = "ws-conv-action-btn delete";
+                deleteBtn.title = "Delete conversation";
+                deleteBtn.setAttribute("aria-label", "Delete conversation");
+                deleteBtn.textContent = "✕";
+                deleteBtn.addEventListener("click", (event) => {
+                    event.stopPropagation();
+                    deleteConversation(conv.id, conv.title);
+                });
+
+                actions.append(renameBtn, deleteBtn);
+                row.append(title, actions);
+
+                row.addEventListener("click", () => {
+                    openConversation(conv.id);
+                    closeMobileDrawer();
+                });
+                row.addEventListener("keydown", (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openConversation(conv.id);
+                        closeMobileDrawer();
+                    }
+                });
+
+                list.appendChild(row);
+            });
+        });
+    }
+
+    async function handleNewChat() {
+        if (!state.activeFolderId || state.isSubmitting) return;
+
+        setStatus("wsChatStatus", "");
+        setMode("both");
+
+        try {
+            const data = await apiRequest(
+                `/api/workspace/folders/${encodeURIComponent(state.activeFolderId)}/conversations`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({ context_mode: "both" }),
+                }
+            );
+            const conv = data.conversation;
+            state.activeConversationId = conv.id;
+            state.activeConversationTitle = conv.title || "New Chat";
+            state.messages = [];
+            updateActiveHeader();
+            renderMessages();
+            await loadConversations(state.searchQuery);
+            closeMobileDrawer();
+            el("wsQuestionInput")?.focus();
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    async function openConversation(conversationId) {
+        if (!conversationId) return;
+        setStatus("wsChatStatus", "");
+
+        try {
+            const data = await apiRequest(
+                `/api/workspace/conversations/${encodeURIComponent(conversationId)}`,
+                { method: "GET" }
+            );
+            const conv = data.conversation;
+            state.activeConversationId = conv.id;
+            state.activeConversationTitle = conv.title || "New Chat";
+            state.messages = data.messages || [];
+            setMode(conv.context_mode || "both");
+            updateActiveHeader();
+            renderMessages();
+            highlightActiveConversation();
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    function highlightActiveConversation() {
+        loadConversations(state.searchQuery);
+    }
+
+    async function renameConversation(conversationId, currentTitle) {
+        const nextTitle = window.prompt(
+            "Enter a new conversation title:",
+            currentTitle || "New Chat"
+        );
+        if (nextTitle === null) return;
+        const trimmed = nextTitle.trim();
+        if (!trimmed) {
+            setStatus("wsChatStatus", "Conversation title cannot be empty.", true);
+            return;
+        }
+
+        try {
+            const data = await apiRequest(
+                `/api/workspace/conversations/${encodeURIComponent(conversationId)}`,
+                {
+                    method: "PATCH",
+                    body: JSON.stringify({ title: trimmed }),
+                }
+            );
+            if (conversationId === state.activeConversationId) {
+                state.activeConversationTitle = data.conversation?.title || trimmed;
+                updateActiveHeader();
+            }
+            await loadConversations(state.searchQuery);
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    async function deleteConversation(conversationId, title) {
+        const confirmed = window.confirm(
+            `Delete conversation "${title || "New Chat"}"?\n\nYour folder, PDFs, and YouTube lectures will NOT be deleted.`
+        );
+        if (!confirmed) return;
+
+        try {
+            await apiRequest(
+                `/api/workspace/conversations/${encodeURIComponent(conversationId)}`,
+                { method: "DELETE" }
+            );
+            const wasActive = conversationId === state.activeConversationId;
+            await loadConversations(state.searchQuery);
+
+            if (wasActive) {
+                if (state.conversations.length > 0) {
+                    await openConversation(state.conversations[0].id);
+                } else {
+                    state.activeConversationId = null;
+                    state.activeConversationTitle = "New Chat";
+                    state.messages = [];
+                    setMode("both");
+                    updateActiveHeader();
+                    renderMessages();
+                }
+            }
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    async function handleClearConversation() {
+        if (!state.activeConversationId || state.isSubmitting) return;
+        if (!window.confirm("Clear all messages in this conversation?")) return;
+
+        try {
+            await apiRequest(
+                `/api/workspace/conversations/${encodeURIComponent(state.activeConversationId)}/clear`,
+                { method: "POST" }
+            );
+            state.messages = [];
+            renderMessages();
+            setStatus("wsChatStatus", "Conversation cleared.");
+            await loadConversations(state.searchQuery);
+        } catch (error) {
+            setStatus("wsChatStatus", error.message, true);
+        }
+    }
+
+    // ==========================================
+    // CONTEXT MODE & MESSAGE RENDERING
     // ==========================================
 
     function setMode(mode) {
@@ -590,20 +1013,6 @@
         if (hint) {
             hint.textContent = MODE_HINTS[state.activeMode];
         }
-    }
-
-    function appendUserMessage(chatBox, question, mode) {
-        const msg = document.createElement("p");
-        msg.className = "user-message";
-        msg.textContent = `You: ${question}`;
-
-        const tag = document.createElement("span");
-        tag.className = "ws-mode-tag";
-        tag.textContent = MODE_LABELS[mode] || MODE_LABELS.both;
-        msg.appendChild(tag);
-
-        chatBox.appendChild(msg);
-        chatBox.scrollTop = chatBox.scrollHeight;
     }
 
     function buildCitationsSection(sources) {
@@ -691,114 +1100,242 @@
         return section;
     }
 
-    function appendAIMessage(chatBox, answerText, sources) {
-        const card = document.createElement("div");
-        card.className = "ai-message";
-
-        const heading = document.createElement("b");
-        heading.textContent = "AI Workspace Tutor";
-
-        const content = document.createElement("div");
-        content.className = "markdown-content";
-        const rendered = renderSafeMarkdown(answerText);
-        if (rendered !== null) {
-            content.innerHTML = rendered;
-        } else {
-            content.textContent = answerText;
-        }
-
-        card.append(heading, content);
-
-        const citations = buildCitationsSection(sources);
-        if (citations) {
-            card.appendChild(citations);
-        }
-
-        chatBox.appendChild(card);
-        chatBox.scrollTop = chatBox.scrollHeight;
-    }
-
-    function renderChatHistory(history) {
+    function renderMessages() {
         const chatBox = el("wsChatBox");
         if (!chatBox) return;
         chatBox.innerHTML = "";
 
-        if (!history.length) {
-            const empty = document.createElement("p");
-            empty.className = "ws-empty";
-            empty.textContent =
-                "Ask a question about this folder's PDFs, YouTube lectures, or compare both.";
-            chatBox.appendChild(empty);
+        if (!state.messages.length) {
+            const welcome = document.createElement("div");
+            welcome.className = "ws-welcome";
+            const h3 = document.createElement("h3");
+            h3.textContent = state.activeFolderName
+                ? `Study ${state.activeFolderName}`
+                : "Start a Study Conversation";
+            const p = document.createElement("p");
+            p.textContent =
+                "Ask a question using Assignment only, YouTube only, or Both. Every answer is grounded in this folder's materials with page and timestamp citations.";
+            welcome.append(h3, p);
+            chatBox.appendChild(welcome);
             return;
         }
 
-        history.forEach((turn) => {
-            appendUserMessage(chatBox, turn.question, turn.mode || "both");
-            appendAIMessage(chatBox, turn.answer, turn.sources);
+        // Track index of the last assistant message for the Regenerate button.
+        let lastAssistantIdx = -1;
+        for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+            if (state.messages[i].role === "assistant") {
+                lastAssistantIdx = i;
+                break;
+            }
+        }
+
+        state.messages.forEach((msg, index) => {
+            if (msg.role === "user") {
+                const userNode = document.createElement("div");
+                userNode.className = "user-message";
+                userNode.textContent = msg.content || "";
+
+                const tag = document.createElement("span");
+                tag.className = "ws-mode-tag";
+                tag.textContent = MODE_LABELS[msg.context_mode] || MODE_LABELS.both;
+                userNode.appendChild(tag);
+
+                chatBox.appendChild(userNode);
+            } else {
+                const card = document.createElement("div");
+                card.className = "ai-message";
+
+                const header = document.createElement("div");
+                header.className = "ws-ai-header";
+                const heading = document.createElement("b");
+                heading.textContent = "AI Workspace Tutor";
+                const modeTag = document.createElement("span");
+                modeTag.className = "ws-mode-tag";
+                modeTag.textContent = MODE_LABELS[msg.context_mode] || MODE_LABELS.both;
+                header.append(heading, modeTag);
+
+                const content = document.createElement("div");
+                content.className = "markdown-content";
+                const rendered = renderSafeMarkdown(msg.content);
+                if (rendered !== null) {
+                    content.innerHTML = rendered;
+                } else {
+                    content.textContent = msg.content || "";
+                }
+                enhanceCodeBlocks(content);
+                renderMathIfAvailable(content);
+
+                card.append(header, content);
+
+                const citations = buildCitationsSection(msg.sources);
+                if (citations) {
+                    card.appendChild(citations);
+                }
+
+                const actionBar = document.createElement("div");
+                actionBar.className = "ws-ai-actions";
+
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "ws-action-chip";
+                copyBtn.textContent = "Copy answer";
+                copyBtn.addEventListener("click", () =>
+                    copyText(msg.content || "", copyBtn, "Copy answer")
+                );
+                actionBar.appendChild(copyBtn);
+
+                if (index === lastAssistantIdx && state.activeConversationId) {
+                    const regenBtn = document.createElement("button");
+                    regenBtn.type = "button";
+                    regenBtn.className = "ws-action-chip";
+                    regenBtn.textContent = "↻ Regenerate";
+                    regenBtn.disabled = state.isSubmitting;
+                    regenBtn.addEventListener("click", handleRegenerate);
+                    actionBar.appendChild(regenBtn);
+                }
+
+                card.appendChild(actionBar);
+                chatBox.appendChild(card);
+            }
         });
+
+        chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    async function handleAskQuestion() {
-        if (!state.activeFolderId) return;
+    function appendThinkingIndicator(labelText) {
+        const chatBox = el("wsChatBox");
+        if (!chatBox) return null;
+        const box = document.createElement("div");
+        box.className = "ws-thinking";
+        const spinner = document.createElement("span");
+        spinner.className = "ws-spinner";
+        const text = document.createElement("span");
+        text.textContent = labelText || "Searching folder materials and thinking...";
+        box.append(spinner, text);
+        chatBox.appendChild(box);
+        chatBox.scrollTop = chatBox.scrollHeight;
+        return box;
+    }
+
+    function setComposerBusy(busy) {
+        state.isSubmitting = busy;
+        const sendBtn = el("wsAskBtn");
+        const newChatBtn = el("wsNewChatBtn");
+        if (sendBtn) {
+            sendBtn.disabled = busy;
+            sendBtn.textContent = busy ? "..." : "Send";
+        }
+        if (newChatBtn) newChatBtn.disabled = busy;
+    }
+
+    async function handleSendMessage() {
+        if (!state.activeFolderId || state.isSubmitting) return;
 
         const input = el("wsQuestionInput");
-        const button = el("wsAskBtn");
-        const chatBox = el("wsChatBox");
         const question = (input?.value || "").trim();
-
         if (!question) {
             setStatus("wsChatStatus", "Please enter a question.", true);
             return;
         }
 
-        // Remove empty placeholder if present
-        const emptyNode = chatBox.querySelector(".ws-empty");
-        if (emptyNode) emptyNode.remove();
-
         const mode = state.activeMode;
-        appendUserMessage(chatBox, question, mode);
-        input.value = "";
+        setComposerBusy(true);
+        setStatus("wsChatStatus", "");
 
-        button.disabled = true;
-        setStatus("wsChatStatus", "Searching folder materials and generating answer...");
+        // Keep typed question safely so errors never erase what the student wrote.
+        const thinkingNode = appendThinkingIndicator(
+            "Searching folder materials and generating answer..."
+        );
 
         try {
+            // Auto-create a conversation if the student starts typing right away.
+            if (!state.activeConversationId) {
+                const created = await apiRequest(
+                    `/api/workspace/folders/${encodeURIComponent(state.activeFolderId)}/conversations`,
+                    {
+                        method: "POST",
+                        body: JSON.stringify({ context_mode: mode }),
+                    }
+                );
+                state.activeConversationId = created.conversation.id;
+                state.activeConversationTitle = created.conversation.title || "New Chat";
+            }
+
             const data = await apiRequest(
-                `/api/workspace/folders/${encodeURIComponent(state.activeFolderId)}/chat`,
+                `/api/workspace/conversations/${encodeURIComponent(state.activeConversationId)}/messages`,
                 {
                     method: "POST",
                     body: JSON.stringify({ question, mode }),
                 }
             );
-            appendAIMessage(chatBox, data.answer, data.sources);
-            setStatus("wsChatStatus", "");
+
+            input.value = "";
+            autoResizeTextarea(input);
+
+            state.activeConversationTitle =
+                data.conversation?.title || state.activeConversationTitle;
+            state.messages.push(data.user_message, data.assistant_message);
+            updateActiveHeader();
+            renderMessages();
+            await loadConversations(state.searchQuery);
         } catch (error) {
+            if (thinkingNode) thinkingNode.remove();
             setStatus("wsChatStatus", error.message, true);
         } finally {
-            button.disabled = false;
-            chatBox.scrollTop = chatBox.scrollHeight;
+            setComposerBusy(false);
+            // Re-enable Regenerate button after state settles.
+            const chatBox = el("wsChatBox");
+            chatBox?.querySelectorAll(".ws-action-chip").forEach((btn) => {
+                btn.disabled = false;
+            });
+            el("wsQuestionInput")?.focus();
         }
     }
 
-    async function handleClearChat() {
-        if (!state.activeFolderId) return;
-        if (!window.confirm("Clear this folder's chat history?")) return;
+    async function handleRegenerate() {
+        if (!state.activeConversationId || state.isSubmitting) return;
 
-        const button = el("wsClearChatBtn");
-        button.disabled = true;
-        setStatus("wsChatStatus", "Clearing chat...");
+        setComposerBusy(true);
+        setStatus("wsChatStatus", "");
+        const thinkingNode = appendThinkingIndicator("Regenerating answer...");
 
         try {
-            await apiRequest(
-                `/api/workspace/folders/${encodeURIComponent(state.activeFolderId)}/chat/clear`,
-                { method: "POST" }
+            const data = await apiRequest(
+                `/api/workspace/conversations/${encodeURIComponent(state.activeConversationId)}/regenerate`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({ mode: state.activeMode }),
+                }
             );
-            renderChatHistory([]);
-            setStatus("wsChatStatus", "Folder chat cleared.");
+
+            // Replace the last assistant message in place (never duplicates user prompt).
+            let replaced = false;
+            for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+                if (state.messages[i].role === "assistant") {
+                    state.messages[i] = data.assistant_message;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                state.messages.push(data.assistant_message);
+            }
+
+            state.activeConversationTitle =
+                data.conversation?.title || state.activeConversationTitle;
+            updateActiveHeader();
+            renderMessages();
+            await loadConversations(state.searchQuery);
         } catch (error) {
+            if (thinkingNode) thinkingNode.remove();
             setStatus("wsChatStatus", error.message, true);
         } finally {
-            button.disabled = false;
+            setComposerBusy(false);
+            el("wsChatBox")
+                ?.querySelectorAll(".ws-action-chip")
+                .forEach((btn) => {
+                    btn.disabled = false;
+                });
         }
     }
 
@@ -812,11 +1349,40 @@
                 loadFolders();
             } else {
                 refreshFolderMaterials().catch(() => {});
+                loadConversations(state.searchQuery).catch(() => {});
             }
         });
 
         el("wsCreateFolderForm")?.addEventListener("submit", handleCreateFolder);
         el("wsBackButton")?.addEventListener("click", showDashboardView);
+        el("wsSidebarCollapseBtn")?.addEventListener("click", collapseSidebar);
+        el("wsSidebarOpenBtn")?.addEventListener("click", openSidebar);
+        el("wsSidebarBackdrop")?.addEventListener("click", closeMobileDrawer);
+
+        el("wsNewChatBtn")?.addEventListener("click", handleNewChat);
+        el("wsRenameConvBtn")?.addEventListener("click", () => {
+            if (state.activeConversationId) {
+                renameConversation(
+                    state.activeConversationId,
+                    state.activeConversationTitle
+                );
+            }
+        });
+        el("wsClearChatBtn")?.addEventListener("click", handleClearConversation);
+
+        el("wsSearchInput")?.addEventListener("input", (event) => {
+            state.searchQuery = event.target.value;
+            window.clearTimeout(state.searchTimer);
+            state.searchTimer = window.setTimeout(() => {
+                loadConversations(state.searchQuery);
+            }, 220);
+        });
+
+        el("wsToggleMaterialsBtn")?.addEventListener("click", () => {
+            const drawer = el("wsMaterialsDrawer");
+            setMaterialsDrawerOpen(drawer?.classList.contains("ws-hidden"));
+        });
+
         el("wsRenameFolderBtn")?.addEventListener("click", () => {
             if (state.activeFolderId) {
                 renameFolder(state.activeFolderId, state.activeFolderName, true);
@@ -832,17 +1398,29 @@
         el("wsAddYoutubeForm")?.addEventListener("submit", handleAddYoutube);
 
         document.querySelectorAll(".ws-mode-btn").forEach((btn) => {
-            btn.addEventListener("click", () => setMode(btn.dataset.mode));
+            btn.addEventListener("click", () => {
+                setMode(btn.dataset.mode);
+                if (state.activeConversationId) {
+                    apiRequest(
+                        `/api/workspace/conversations/${encodeURIComponent(state.activeConversationId)}`,
+                        {
+                            method: "PATCH",
+                            body: JSON.stringify({ context_mode: state.activeMode }),
+                        }
+                    ).catch(() => {});
+                }
+            });
         });
 
-        el("wsAskBtn")?.addEventListener("click", handleAskQuestion);
-        el("wsQuestionInput")?.addEventListener("keydown", (event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        const questionInput = el("wsQuestionInput");
+        el("wsAskBtn")?.addEventListener("click", handleSendMessage);
+        questionInput?.addEventListener("input", () => autoResizeTextarea(questionInput));
+        questionInput?.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                handleAskQuestion();
+                handleSendMessage();
             }
         });
-        el("wsClearChatBtn")?.addEventListener("click", handleClearChat);
 
         const logoutBtn = el("sidebarLogoutButton");
         logoutBtn?.addEventListener("click", async () => {

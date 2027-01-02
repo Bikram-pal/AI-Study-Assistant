@@ -16,6 +16,7 @@ _mongo_stub.documents_collection = None
 _mongo_stub.study_folders_collection = None
 _mongo_stub.study_materials_collection = None
 _mongo_stub.youtube_videos_collection = None
+_mongo_stub.conversations_collection = None
 sys.modules.setdefault("mongodb_client", _mongo_stub)
 
 

@@ -30,6 +30,7 @@ user_activity_collection = db["user_activity"]
 study_folders_collection = db["study_folders"]
 study_materials_collection = db["study_materials"]
 youtube_videos_collection = db["youtube_videos"]
+conversations_collection = db["conversations"]
 
 
 def test_connection():

@@ -1,13 +1,19 @@
 /* ==========================================
-   STUDY WORKSPACE
+   STUDY WORKSPACE — CHATGPT-STYLE UPGRADE
    Matches existing #17213a / #5367e8 / #f4f6fb palette
    ========================================== */
 
 #workspace {
     background: white;
-    padding: 30px;
+    padding: 24px;
     border-radius: 14px;
     box-shadow: 0 4px 20px rgba(30, 45, 80, 0.06);
+}
+
+#workspace.ws-in-folder {
+    padding: 0;
+    overflow: hidden;
+    max-width: 1320px;
 }
 
 .ws-hidden {
@@ -30,13 +36,17 @@
 
 .ws-status {
     min-height: 20px;
-    margin: 8px 0 14px;
-    font-size: 14px;
+    margin: 6px 0 10px;
+    font-size: 13px;
     color: #5367e8;
 }
 
 .ws-status.ws-error {
-    color: #c23b3b;
+    color: #b83232;
+    background: #fff2f2;
+    border: 1px solid #f5c6c6;
+    border-radius: 8px;
+    padding: 8px 12px;
 }
 
 .ws-empty {
@@ -72,11 +82,25 @@
 }
 
 .ws-btn-small {
-    padding: 7px 12px;
-    font-size: 13px;
+    padding: 6px 11px;
+    font-size: 12.5px;
+    border-radius: 7px;
 }
 
-/* Create Folder Bar */
+.ws-icon-btn {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e8eeff;
+    padding: 8px 11px;
+    border-radius: 8px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.ws-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+/* Dashboard Create Bar & Folder Grid */
 
 .ws-create-bar {
     display: flex;
@@ -95,8 +119,6 @@
     max-width: none;
     margin: 0;
 }
-
-/* Folder Grid & Cards */
 
 .ws-folder-grid {
     display: grid;
@@ -163,92 +185,329 @@
     font-size: 13px;
 }
 
-/* Folder Details Header */
+/* ==========================================
+   CHATGPT-STYLE SHELL (SIDEBAR + MAIN PANE)
+   ========================================== */
 
-.ws-folder-topbar {
+.ws-shell {
+    position: relative;
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    min-height: calc(100vh - 80px);
+    height: calc(100vh - 80px);
+    max-height: 920px;
+    background: #ffffff;
+}
+
+.ws-shell.sidebar-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.ws-shell.sidebar-collapsed .ws-conv-sidebar {
+    overflow: hidden;
+    padding: 0;
+    border-right: none;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ws-sidebar-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(16, 24, 48, 0.42);
+    z-index: 25;
+}
+
+/* Left Conversation Sidebar */
+
+.ws-conv-sidebar {
+    display: flex;
+    flex-direction: column;
+    background: #17213a;
+    color: #eef2ff;
+    padding: 14px 12px;
+    border-right: 1px solid #24304f;
+    min-width: 0;
+    overflow: hidden;
+    transition: opacity 0.15s ease;
+}
+
+.ws-conv-sidebar-top {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.ws-new-chat-btn {
+    flex: 1;
+    background: #5367e8;
+    color: #ffffff;
+    padding: 10px 12px;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+}
+
+.ws-new-chat-btn:hover {
+    background: #4458d6;
+}
+
+.ws-search-wrap {
+    margin-bottom: 12px;
+}
+
+.ws-search-input {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid #2e3c62;
+    background: #0f172b;
+    color: #f1f5ff;
+    font-size: 13px;
+}
+
+.ws-search-input::placeholder {
+    color: #8f9dc1;
+}
+
+.ws-search-input:focus {
+    outline: none;
+    border-color: #6b7ef2;
+    box-shadow: 0 0 0 2px rgba(83, 103, 232, 0.25);
+}
+
+.ws-conv-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 2px;
+}
+
+.ws-conv-group-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #8f9dc1;
+    padding: 12px 8px 4px;
+}
+
+.ws-conv-empty {
+    color: #9ba8ca;
+    font-size: 13px;
+    text-align: center;
+    padding: 20px 10px;
+}
+
+.ws-conv-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    color: #dce3f5;
+    transition: background 0.15s ease;
+}
+
+.ws-conv-item:hover {
+    background: #273457;
+}
+
+.ws-conv-item.active {
+    background: #334370;
+    color: #ffffff;
+}
+
+.ws-conv-item-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ws-conv-item-actions {
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.ws-conv-item:hover .ws-conv-item-actions,
+.ws-conv-item.active .ws-conv-item-actions {
+    opacity: 1;
+}
+
+.ws-conv-action-btn {
+    background: transparent;
+    color: #c7d2f2;
+    padding: 3px 6px;
+    border-radius: 5px;
+    font-size: 12px;
+    line-height: 1;
+}
+
+.ws-conv-action-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.ws-conv-action-btn.delete:hover {
+    background: rgba(220, 68, 68, 0.35);
+    color: #ffdada;
+}
+
+/* Main Chat Pane */
+
+.ws-chat-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    background: #f9fafd;
+}
+
+.ws-chat-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     flex-wrap: wrap;
-    gap: 12px;
-    padding-bottom: 18px;
-    margin-bottom: 22px;
+    padding: 12px 18px;
+    background: #ffffff;
     border-bottom: 1px solid #e4e8f0;
 }
 
-.ws-folder-heading {
-    flex: 1;
-    min-width: 180px;
+.ws-topbar-left,
+.ws-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
 }
 
-.ws-folder-heading h1 {
-    font-size: 26px;
-    margin-bottom: 2px;
+.ws-sidebar-open-btn {
+    display: none;
 }
 
-.ws-count-meta {
-    font-size: 13px;
+.ws-shell.sidebar-collapsed .ws-sidebar-open-btn {
+    display: inline-flex;
+    align-items: center;
+}
+
+.ws-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ws-active-conv-title {
+    font-size: 17px;
+    color: #1d2942;
+    margin: 0;
+    max-width: 320px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ws-folder-pill {
+    font-size: 12px;
+    font-weight: 600;
+    background: #eef2ff;
+    color: #364bb5;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.ws-pill-count {
+    display: inline-block;
+    background: #5367e8;
+    color: #ffffff;
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin-left: 4px;
+}
+
+/* Collapsible Materials Drawer */
+
+.ws-materials-drawer {
+    background: #f4f6fc;
+    border-bottom: 1px solid #dfe5f2;
+    padding: 14px 18px;
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.ws-materials-drawer-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.ws-materials-drawer-head h3 {
+    font-size: 15px;
+    color: #1d2942;
+    margin: 0;
+}
+
+.ws-drawer-sub {
+    font-size: 12px;
     color: #68758a;
 }
 
 .ws-folder-actions {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
 }
 
-/* Details Two-Column Layout */
-
-.ws-detail-grid {
+.ws-materials-columns {
     display: grid;
-    grid-template-columns: minmax(290px, 360px) minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 8px;
 }
 
-.ws-panel {
-    background: #f9fafd;
-    border: 1px solid #e4e8f0;
-    border-radius: 12px;
-    padding: 20px;
-    min-width: 0;
-}
-
-.ws-panel h2 {
-    font-size: 19px;
-    margin-bottom: 6px;
-}
-
-.ws-material-block {
-    margin-top: 18px;
-    padding-top: 14px;
-    border-top: 1px solid #e5e9f2;
-}
-
-.ws-material-block h3 {
-    font-size: 14px;
+.ws-material-block h4 {
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: #5b677e;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .ws-material-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
+    gap: 6px;
+    margin-bottom: 10px;
 }
 
 .ws-material-item {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     background: #ffffff;
     border: 1px solid #e1e6ef;
-    border-radius: 9px;
-    padding: 10px 12px;
+    border-radius: 8px;
+    padding: 8px 10px;
 }
 
 .ws-material-info {
@@ -259,7 +518,7 @@
 .ws-material-name {
     display: block;
     font-weight: 600;
-    font-size: 14px;
+    font-size: 13px;
     color: #24324c;
     overflow-wrap: anywhere;
     text-decoration: none;
@@ -272,61 +531,71 @@ a.ws-material-name:hover {
 
 .ws-material-meta {
     display: block;
-    font-size: 12px;
+    font-size: 11.5px;
     color: #788397;
     margin-top: 2px;
 }
 
 .ws-add-row {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    gap: 6px;
+    align-items: stretch;
 }
 
 .ws-add-row select {
-    width: 100%;
-    padding: 10px 12px;
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
     border: 1px solid #d7ddea;
     border-radius: 8px;
     background: white;
     color: #263247;
     font: inherit;
-    font-size: 14px;
+    font-size: 13px;
+}
+
+.ws-youtube-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 
 .ws-youtube-form input[type="url"],
 .ws-youtube-form input[type="text"] {
     max-width: none;
-    margin: 0 0 8px 0;
-    padding: 10px 12px;
-    font-size: 14px;
+    margin: 0;
+    padding: 8px 10px;
+    font-size: 13px;
 }
 
-/* Workspace Chatbot */
+/* Context Mode Bar */
 
-.ws-chat-header {
+.ws-mode-bar {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 12px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 18px;
+    background: #ffffff;
+    border-bottom: 1px solid #e9edf5;
 }
 
 .ws-mode-selector {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 5px;
+    gap: 4px;
+    padding: 4px;
     background: #ebeff9;
-    border-radius: 10px;
+    border-radius: 9px;
 }
 
 .ws-mode-btn {
     background: transparent;
     color: #394866;
-    padding: 8px 14px;
-    font-size: 13px;
-    border-radius: 7px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    border-radius: 6px;
 }
 
 .ws-mode-btn:hover {
@@ -341,17 +610,72 @@ a.ws-material-name:hover {
 .ws-mode-hint {
     font-size: 12px;
     color: #68758a;
-    margin: 8px 0 12px;
 }
 
+/* Message Stream */
+
 .ws-chat-box {
-    background: #ffffff;
-    border: 1px solid #e1e6ef;
-    border-radius: 10px;
-    padding: 14px;
-    min-height: 220px;
-    max-height: 500px;
+    flex: 1;
     overflow-y: auto;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ws-welcome {
+    margin: auto;
+    max-width: 520px;
+    text-align: center;
+    padding: 28px 20px;
+    color: #4f5b72;
+}
+
+.ws-welcome h3 {
+    font-size: 20px;
+    color: #1d2942;
+    margin-bottom: 8px;
+}
+
+.ws-welcome p {
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.ws-chat-box .user-message {
+    align-self: flex-end;
+    max-width: 82%;
+    margin: 0;
+    background: #e8edff;
+    color: #1f3375;
+    padding: 12px 16px;
+    border-radius: 14px 14px 4px 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ws-chat-box .ai-message {
+    align-self: flex-start;
+    width: 100%;
+    max-width: 92%;
+    margin: 0;
+    border-radius: 14px 14px 14px 4px;
+    padding: 16px 20px;
+    box-shadow: 0 1px 4px rgba(24, 38, 72, 0.05);
+}
+
+.ws-ai-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.ws-ai-header b {
+    color: #465bd0;
+    font-size: 14.5px;
+    margin: 0;
 }
 
 .ws-mode-tag {
@@ -366,36 +690,113 @@ a.ws-material-name:hover {
     vertical-align: middle;
 }
 
-.ws-chat-input-area {
+/* AI Action Bar (Copy / Regenerate) */
+
+.ws-ai-actions {
     display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed #e5e9f2;
 }
 
-.ws-chat-input-area textarea {
-    max-width: none;
-    margin: 0;
-    min-height: 84px;
+.ws-action-chip {
+    background: #f4f6fc;
+    color: #3d4d6d;
+    border: 1px solid #dce2f0;
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
 }
 
-.ws-chat-input-area button {
-    align-self: flex-end;
+.ws-action-chip:hover {
+    background: #e6ebfb;
+    color: #263992;
+}
+
+/* Code Blocks with Copy Header */
+
+.ws-code-wrapper {
+    position: relative;
+    margin: 12px 0;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #17213a;
+}
+
+.ws-code-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 12px;
+    background: #0f172b;
+    color: #a9b6d6;
+    font-size: 11.5px;
+    font-family: Consolas, monospace;
+}
+
+.ws-code-copy-btn {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e8eeff;
+    padding: 3px 9px;
+    font-size: 11px;
+    border-radius: 5px;
+}
+
+.ws-code-copy-btn:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.ws-code-wrapper pre {
+    margin: 0 !important;
+    border-radius: 0 !important;
+}
+
+/* Loading Indicator */
+
+.ws-thinking {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #465bd0;
+    font-size: 13.5px;
+    padding: 10px 14px;
+    background: #ffffff;
+    border: 1px solid #e1e6ef;
+    border-radius: 12px;
+    align-self: flex-start;
+}
+
+.ws-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #d5ddf8;
+    border-top-color: #5367e8;
+    border-radius: 50%;
+    animation: ws-spin 0.8s linear infinite;
+}
+
+@keyframes ws-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* Source Citations */
 
 .ws-citations {
-    margin-top: 16px;
-    padding-top: 12px;
+    margin-top: 14px;
+    padding-top: 10px;
     border-top: 1px solid #e5e9f1;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 7px;
 }
 
 .ws-citations-heading {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -443,6 +844,42 @@ a.ws-material-name:hover {
     overflow-wrap: anywhere;
 }
 
+/* Bottom-Docked Composer */
+
+.ws-chat-status {
+    margin: 0 18px 6px;
+}
+
+.ws-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 12px 18px 16px;
+    background: #ffffff;
+    border-top: 1px solid #e4e8f0;
+}
+
+.ws-composer textarea {
+    flex: 1;
+    max-width: none;
+    margin: 0;
+    min-height: 46px;
+    max-height: 180px;
+    padding: 11px 14px;
+    border-radius: 11px;
+    resize: none;
+    line-height: 1.45;
+}
+
+.ws-send-btn {
+    min-width: 82px;
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 10px;
+}
+
+/* Sidebar Logout Button */
+
 .sidebar nav button.sidebar-logout-btn {
     margin-top: 20px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
@@ -459,8 +896,41 @@ a.ws-material-name:hover {
 /* Responsive */
 
 @media (max-width: 960px) {
-    .ws-detail-grid {
+    .ws-shell {
         grid-template-columns: 1fr;
+        height: auto;
+        min-height: 75vh;
+        max-height: none;
+    }
+
+    .ws-conv-sidebar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 270px;
+        max-width: 84vw;
+        z-index: 30;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+    }
+
+    .ws-shell.mobile-drawer-open .ws-conv-sidebar {
+        transform: translateX(0);
+    }
+
+    .ws-sidebar-open-btn {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .ws-materials-columns {
+        grid-template-columns: 1fr;
+    }
+
+    .ws-chat-box {
+        min-height: 360px;
+        max-height: 60vh;
     }
 }
 
@@ -473,7 +943,11 @@ a.ws-material-name:hover {
     }
 
     #workspace {
-        padding: 18px;
+        padding: 16px;
+    }
+
+    #workspace.ws-in-folder {
+        padding: 0;
     }
 
     .ws-create-bar {
@@ -481,12 +955,8 @@ a.ws-material-name:hover {
         align-items: stretch;
     }
 
-    .ws-folder-topbar {
-        flex-direction: column;
-        align-items: flex-start;
-    }
-
-    .ws-chat-input-area button {
-        align-self: stretch;
+    .ws-chat-box .user-message,
+    .ws-chat-box .ai-message {
+        max-width: 100%;
     }
 }

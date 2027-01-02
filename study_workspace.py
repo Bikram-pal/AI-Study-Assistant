@@ -8,6 +8,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from mongodb_client import (
     chat_messages_collection,
+    conversations_collection,
     documents_collection,
     study_folders_collection,
     study_materials_collection,
@@ -19,6 +20,7 @@ workspace_bp = Blueprint("workspace", __name__, url_prefix="/api/workspace")
 
 MAX_FOLDER_NAME_LENGTH = 80
 MAX_VIDEO_TITLE_LENGTH = 160
+MAX_CONVERSATION_TITLE_LENGTH = 100
 MAX_QUESTION_LENGTH = 2000
 MAX_WORKSPACE_HISTORY = 20
 PROMPT_HISTORY_TURNS = 4
@@ -579,15 +581,24 @@ def delete_folder(folder_id):
         if err_response:
             return err_response
 
-        # Remove only this folder's material links and workspace chat messages.
+        # Remove only this folder's material links, conversations, and folder-scoped chats.
         # Original PDF documents, disk files, and youtube_videos are preserved.
         materials_result = study_materials_collection.delete_many({
             "user_id": user_id,
             "folder_id": folder_id,
         })
-        chats_result = chat_messages_collection.delete_many({
+        legacy_chats_result = chat_messages_collection.delete_many({
             "user_id": user_id,
             "chat_type": "workspace",
+            "folder_id": folder_id,
+        })
+        conv_chats_result = chat_messages_collection.delete_many({
+            "user_id": user_id,
+            "chat_type": "conversation",
+            "folder_id": folder_id,
+        })
+        convs_result = conversations_collection.delete_many({
+            "user_id": user_id,
             "folder_id": folder_id,
         })
         study_folders_collection.delete_one({
@@ -599,7 +610,10 @@ def delete_folder(folder_id):
             "success": True,
             "message": "Folder deleted safely. Original PDFs and YouTube records were kept.",
             "removed_links": materials_result.deleted_count,
-            "removed_messages": chats_result.deleted_count,
+            "removed_messages": (
+                legacy_chats_result.deleted_count + conv_chats_result.deleted_count
+            ),
+            "removed_conversations": convs_result.deleted_count,
         })
 
     except PyMongoError as error:
@@ -1366,5 +1380,1034 @@ def workspace_chat(folder_id):
     except Exception as error:
         current_app.logger.error(
             "Workspace chat AI error: %s", type(error).__name__
+        )
+        return jsonify({"error": "AI request failed. Please try again."}), 502
+
+
+# ==========================================
+# CONVERSATIONS (CHATGPT-STYLE UPGRADE)
+# ==========================================
+
+def validate_conversation_title(raw_title, default_title="New Chat"):
+    if raw_title is None:
+        return default_title, None
+    if not isinstance(raw_title, str):
+        return None, "Conversation title must be text."
+    if CONTROL_CHAR_PATTERN.search(raw_title):
+        return None, "Conversation title contains invalid characters."
+    cleaned = " ".join(raw_title.strip().split())
+    if not cleaned:
+        return default_title, None
+    if len(cleaned) > MAX_CONVERSATION_TITLE_LENGTH:
+        return (
+            None,
+            f"Conversation title must be {MAX_CONVERSATION_TITLE_LENGTH} characters or fewer.",
+        )
+    return cleaned, None
+
+
+TITLE_LEADING_PATTERNS = (
+    r"^(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:explain|tell\s+me\s+about|describe|define|compare|summarize|summarise|give\s+me|show\s+me|help\s+me\s+understand|teach\s+me)\s+",
+    r"^please\s+(?:explain|describe|define|compare|summarize|summarise|tell\s+me\s+about|give\s+me|show\s+me)\s+",
+    r"^(?:what\s+(?:is|are|was|were)|who\s+(?:is|are)|why\s+(?:is|are|do|does)|when\s+(?:is|are|do|does)|where\s+(?:is|are)|how\s+(?:to|do|does|can\s+i|is|are))\s+(?:a|an|the)?\s*",
+    r"^(?:explain|describe|define|compare|summarize|summarise|discuss|list|outline)\s+(?:a|an|the)?\s*",
+    r"^(?:give|show|tell)\s+me\s+(?:about\s+|the\s+|a\s+|an\s+)?",
+)
+
+TITLE_TRAILING_PATTERNS = (
+    r"\s+with\s+(?:an?\s+)?examples?$",
+    r"\s+in\s+(?:simple\s+(?:words|terms|language)|detail|short|brief)$",
+    r"\s+step\s+by\s+step$",
+    r"\s+please$",
+    r"\s+from\s+my\s+(?:notes|pdf|assignment|lecture|youtube\s+lecture|materials)$",
+)
+
+
+def generate_conversation_title(question, max_length=60):
+    """Build a short, readable conversation title from the first question."""
+    if not isinstance(question, str):
+        return "New Chat"
+
+    cleaned = " ".join(question.strip().split())
+    cleaned = cleaned.strip(" ?!.,;:\"'`")
+    if not cleaned:
+        return "New Chat"
+
+    lower_candidate = cleaned
+    for pattern in TITLE_LEADING_PATTERNS:
+        updated = re.sub(pattern, "", lower_candidate, count=1, flags=re.IGNORECASE).strip()
+        if updated != lower_candidate and updated and len(updated) >= 2:
+            lower_candidate = updated
+            break
+
+    has_example_suffix = bool(re.search(r"\bwith\s+(?:an?\s+)?examples?$", lower_candidate, re.IGNORECASE))
+    is_explain_prompt = bool(re.match(r"^(?:can|could|would|please)?\s*(?:you\s+)?explain\b", cleaned, re.IGNORECASE))
+
+    for pattern in TITLE_TRAILING_PATTERNS:
+        updated = re.sub(pattern, "", lower_candidate, count=1, flags=re.IGNORECASE).strip()
+        if updated and len(updated) >= 2:
+            lower_candidate = updated
+
+    lower_candidate = lower_candidate.strip(" ?!.,;:\"'`")
+    if not lower_candidate:
+        lower_candidate = cleaned
+
+    small_words = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "vs", "with"}
+    words = lower_candidate.split()
+    formatted_words = []
+    for idx, word in enumerate(words):
+        if any(ch.isupper() for ch in word[1:]):
+            # Preserve acronyms/camelCase like DBMS, BCNF, SQL, 3Sum, TwoPointers
+            formatted_words.append(word)
+        elif idx > 0 and word.lower() in small_words:
+            formatted_words.append(word.lower())
+        else:
+            formatted_words.append(word[:1].upper() + word[1:])
+
+    title = " ".join(formatted_words)
+    if is_explain_prompt and has_example_suffix and "explanation" not in title.lower():
+        if len(title) + len(" Explanation") <= max_length:
+            title = f"{title} Explanation"
+
+    if len(title) > max_length:
+        cut = title[: max_length - 1].rsplit(" ", 1)[0].strip()
+        title = (cut or title[: max_length - 1].strip()) + "…"
+
+    return title or "New Chat"
+
+
+def search_matching_conversation_ids(user_id, search_query, folder_id=None):
+    """Find conversation IDs matching a query in titles or message content."""
+    escaped = re.escape(search_query.strip())
+    if not escaped:
+        return None
+
+    pattern = {"$regex": escaped, "$options": "i"}
+    matched_ids = set()
+
+    conv_query = {"user_id": user_id, "title": pattern}
+    if folder_id is not None:
+        conv_query["folder_id"] = folder_id
+    for conv in conversations_collection.find(conv_query):
+        matched_ids.add(str(conv["_id"]))
+
+    msg_query = {
+        "user_id": user_id,
+        "chat_type": "conversation",
+        "content": pattern,
+    }
+    if folder_id is not None:
+        msg_query["folder_id"] = folder_id
+    for msg in chat_messages_collection.find(msg_query):
+        cid = msg.get("conversation_id")
+        if cid:
+            matched_ids.add(str(cid))
+
+    return matched_ids
+
+
+def find_owned_conversation(user_id, conversation_id):
+    """Return (conversation_doc, error_response) enforcing strict user ownership."""
+    if not ObjectId.is_valid(conversation_id):
+        return None, (jsonify({"error": "Invalid conversation ID."}), 400)
+
+    conversation = conversations_collection.find_one({
+        "_id": ObjectId(conversation_id),
+        "user_id": user_id,
+    })
+    if not conversation:
+        return None, (jsonify({"error": "Conversation not found."}), 404)
+
+    return conversation, None
+
+
+def get_conversation_message_counts(user_id, conversation_ids=None):
+    query = {
+        "user_id": user_id,
+        "chat_type": "conversation",
+    }
+    counts = {}
+    allowed = set(conversation_ids) if conversation_ids is not None else None
+
+    for msg in chat_messages_collection.find(query):
+        cid = msg.get("conversation_id")
+        if allowed is not None and cid not in allowed:
+            continue
+        counts[cid] = counts.get(cid, 0) + 1
+    return counts
+
+
+def _to_utc_aware(dt):
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def classify_conversation_group(dt, now=None):
+    """Classify a conversation timestamp for ChatGPT-style sidebar groups."""
+    aware_dt = _to_utc_aware(dt)
+    if aware_dt is None:
+        return "older"
+
+    reference = _to_utc_aware(now) if now is not None else datetime.now(timezone.utc)
+    days_ago = (reference.date() - aware_dt.date()).days
+
+    if days_ago <= 0:
+        return "today"
+    if days_ago == 1:
+        return "yesterday"
+    if days_ago <= 7:
+        return "previous_7_days"
+    return "older"
+
+
+def group_conversations(conversations):
+    groups = {
+        "today": [],
+        "yesterday": [],
+        "previous_7_days": [],
+        "older": [],
+    }
+    for conv in conversations:
+        group_key = conv.get("group") or "older"
+        groups.setdefault(group_key, []).append(conv)
+    return groups
+
+
+def ensure_legacy_workspace_conversation(user_id, folder_id):
+    """Non-destructively copy pre-upgrade flat folder chats into a conversation.
+
+    Leaves original chat_type='workspace' documents completely untouched and
+    runs at most once per (user_id, folder_id).
+    """
+    if not user_id or not folder_id:
+        return None
+
+    already_migrated = conversations_collection.find_one({
+        "user_id": user_id,
+        "folder_id": folder_id,
+        "legacy_migrated": True,
+    })
+    if already_migrated:
+        return already_migrated
+
+    legacy_records = list(
+        chat_messages_collection.find({
+            "user_id": user_id,
+            "chat_type": "workspace",
+            "folder_id": folder_id,
+        }).sort("created_at", 1)
+    )
+    if not legacy_records:
+        return None
+
+    from datetime import timedelta
+
+    first_ts = _to_utc_aware(legacy_records[0].get("created_at")) or datetime.now(timezone.utc)
+    last_ts = _to_utc_aware(legacy_records[-1].get("created_at")) or first_ts
+    last_mode = legacy_records[-1].get("mode") or DEFAULT_CHAT_MODE
+    if last_mode not in VALID_CHAT_MODES:
+        last_mode = DEFAULT_CHAT_MODE
+
+    conv_doc = {
+        "user_id": user_id,
+        "folder_id": folder_id,
+        "title": "Previous Folder Chat",
+        "context_mode": last_mode,
+        "legacy_migrated": True,
+        "created_at": first_ts,
+        "updated_at": last_ts,
+    }
+    insert_res = conversations_collection.insert_one(conv_doc)
+    conv_id = str(insert_res.inserted_id)
+    conv_doc["_id"] = insert_res.inserted_id
+
+    for record in legacy_records:
+        msg_ts = _to_utc_aware(record.get("created_at")) or datetime.now(timezone.utc)
+        mode = record.get("mode") or DEFAULT_CHAT_MODE
+        if mode not in VALID_CHAT_MODES:
+            mode = DEFAULT_CHAT_MODE
+
+        chat_messages_collection.insert_one({
+            "conversation_id": conv_id,
+            "user_id": user_id,
+            "folder_id": folder_id,
+            "chat_type": "conversation",
+            "role": "user",
+            "content": record.get("question", ""),
+            "context_mode": mode,
+            "sources": {"pdf_sources": [], "youtube_sources": []},
+            "created_at": msg_ts,
+        })
+        chat_messages_collection.insert_one({
+            "conversation_id": conv_id,
+            "user_id": user_id,
+            "folder_id": folder_id,
+            "chat_type": "conversation",
+            "role": "assistant",
+            "content": record.get("answer", ""),
+            "context_mode": mode,
+            "sources": record.get("sources") or {"pdf_sources": [], "youtube_sources": []},
+            "created_at": msg_ts + timedelta(microseconds=1000),
+        })
+
+    return conv_doc
+
+
+def serialize_conversation(conversation, message_count=None, folder_name=None):
+    created_at = conversation.get("created_at")
+    updated_at = conversation.get("updated_at")
+    group_key = classify_conversation_group(updated_at or created_at)
+    data = {
+        "id": str(conversation["_id"]),
+        "folder_id": conversation.get("folder_id"),
+        "title": conversation.get("title") or "New Chat",
+        "context_mode": conversation.get("context_mode") or DEFAULT_CHAT_MODE,
+        "group": group_key,
+        "created_at": created_at.isoformat() if created_at else None,
+        "updated_at": updated_at.isoformat() if updated_at else None,
+    }
+    if message_count is not None:
+        data["message_count"] = message_count
+    if folder_name is not None:
+        data["folder_name"] = folder_name
+    return data
+
+
+def serialize_conversation_message(message):
+    created_at = message.get("created_at")
+    return {
+        "id": str(message["_id"]),
+        "conversation_id": message.get("conversation_id"),
+        "folder_id": message.get("folder_id"),
+        "role": message.get("role"),
+        "content": message.get("content", ""),
+        "context_mode": message.get("context_mode") or DEFAULT_CHAT_MODE,
+        "sources": message.get("sources") or {"pdf_sources": [], "youtube_sources": []},
+        "created_at": created_at.isoformat() if created_at else None,
+    }
+
+
+def get_conversation_messages(user_id, conversation_id):
+    return list(
+        chat_messages_collection.find({
+            "user_id": user_id,
+            "chat_type": "conversation",
+            "conversation_id": conversation_id,
+        }).sort("created_at", 1)
+    )
+
+
+def build_prompt_history_from_messages(messages):
+    """Pair sequential user/assistant messages for prompt context."""
+    pairs = []
+    pending_question = None
+    for msg in messages:
+        role = msg.get("role")
+        content = msg.get("content", "")
+        if role == "user":
+            pending_question = content
+        elif role == "assistant" and pending_question is not None:
+            pairs.append({"question": pending_question, "answer": content})
+            pending_question = None
+    return pairs
+
+
+def _run_folder_rag(user_id, folder, question, mode, prompt_history):
+    """Execute folder-scoped PDF/YouTube retrieval and Groq completion.
+
+    Returns (result_dict, error_response). Never mutates chat history.
+    """
+    folder_id = str(folder["_id"])
+    pdfs, youtube_videos = hydrate_folder_materials(user_id, folder_id)
+    use_pdf = mode in ("assignment", "both")
+    use_youtube = mode in ("youtube", "both")
+
+    pdf_ids = [item["document_id"] for item in pdfs] if use_pdf else []
+    video_meta_map = {
+        item["video_id"]: item
+        for item in youtube_videos
+        if item.get("has_transcript")
+    }
+    video_ids = list(video_meta_map.keys()) if use_youtube else []
+
+    if mode == "assignment" and not pdf_ids:
+        return None, (
+            jsonify({"error": "This folder has no PDFs yet. Add a PDF or switch context mode."}),
+            400,
+        )
+    if mode == "youtube" and not video_ids:
+        return None, (
+            jsonify({"error": "This folder has no YouTube lectures with transcripts yet. Add a YouTube video or switch context mode."}),
+            400,
+        )
+    if mode == "both" and not pdf_ids and not video_ids:
+        return None, (
+            jsonify({"error": "This folder has no study materials yet. Add a PDF or YouTube video first."}),
+            400,
+        )
+
+    is_overview = _is_overview_question(question)
+    cross_lingual_yt = bool(video_ids) and _uses_cross_lingual_youtube(video_meta_map, [])
+
+    pdf_results = []
+    if pdf_ids and _pdf_store_provider is not None:
+        pdf_store = _pdf_store_provider()
+        pdf_results = pdf_store.search_documents(
+            question,
+            pdf_ids,
+            top_k=4 if mode == "both" else 6,
+        )
+
+    yt_results = []
+    if video_ids and _youtube_store_provider is not None:
+        yt_store = _youtube_store_provider()
+        if (is_overview or cross_lingual_yt) and hasattr(yt_store, "sample_videos"):
+            yt_results = yt_store.sample_videos(
+                video_ids,
+                max_chunks=6 if mode == "both" else 8,
+            )
+        else:
+            yt_results = yt_store.search_videos(
+                question,
+                video_ids,
+                top_k=4 if mode == "both" else 6,
+            )
+
+    cross_lingual_yt = cross_lingual_yt or _uses_cross_lingual_youtube(
+        video_meta_map, yt_results
+    )
+    max_score = max(
+        [item.get("score", 0.0) for item in pdf_results + yt_results],
+        default=0.0,
+    )
+    bypass_gate = is_overview or cross_lingual_yt
+
+    if (not pdf_results and not yt_results) or (
+        not bypass_gate and max_score < MIN_RELEVANCE_SCORE
+    ):
+        return {
+            "answer": (
+                "The selected materials in this folder do not contain enough "
+                "information to answer this question."
+            ),
+            "has_evidence": False,
+            "sources": {"pdf_sources": [], "youtube_sources": []},
+        }, None
+
+    if _groq_client is None:
+        return None, (jsonify({"error": "AI service is not configured."}), 503)
+
+    prompt = _build_workspace_prompt(
+        folder.get("name", "Study Folder"),
+        mode,
+        question,
+        pdf_results,
+        yt_results,
+        video_meta_map,
+        prompt_history,
+    )
+
+    completion = _groq_client.chat.completions.create(
+        model=GROQ_MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a careful, strictly grounded Study Workspace tutor. "
+                    "Answer ONLY using the supplied folder materials. Never invent "
+                    "facts, page numbers, or timestamps. Use clear Markdown."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.1,
+        max_completion_tokens=4000,
+        reasoning_effort="low",
+    )
+
+    answer = completion.choices[0].message.content or ""
+    if not answer.strip():
+        return None, (
+            jsonify({"error": "AI returned an empty answer. Please try again."}),
+            502,
+        )
+
+    has_evidence = not _answer_reports_missing(answer)
+    sources = {
+        "pdf_sources": _build_pdf_citations(pdf_results) if has_evidence else [],
+        "youtube_sources": (
+            _build_youtube_citations(yt_results, video_meta_map)
+            if has_evidence
+            else []
+        ),
+    }
+    return {
+        "answer": answer,
+        "has_evidence": has_evidence,
+        "sources": sources,
+    }, None
+
+
+@workspace_bp.route("/folders/<folder_id>/conversations", methods=["POST"])
+@workspace_login_required
+def create_conversation(folder_id):
+    user_id = get_current_user_id()
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body."}), 400
+
+    title, title_error = validate_conversation_title(data.get("title"), "New Chat")
+    if title_error:
+        return jsonify({"error": title_error}), 400
+
+    mode, mode_error = _validate_chat_mode(data.get("context_mode"))
+    if mode_error:
+        return jsonify({"error": mode_error}), 400
+
+    try:
+        folder, err_response = find_owned_folder(user_id, folder_id)
+        if err_response:
+            return err_response
+
+        now = datetime.now(timezone.utc)
+        conv_doc = {
+            "user_id": user_id,
+            "folder_id": folder_id,
+            "title": title,
+            "context_mode": mode,
+            "created_at": now,
+            "updated_at": now,
+        }
+        result = conversations_collection.insert_one(conv_doc)
+        conv_doc["_id"] = result.inserted_id
+
+        return (
+            jsonify({
+                "success": True,
+                "conversation": serialize_conversation(
+                    conv_doc,
+                    message_count=0,
+                    folder_name=folder.get("name"),
+                ),
+            }),
+            201,
+        )
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace create conversation failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not create conversation."}), 500
+
+
+@workspace_bp.route("/folders/<folder_id>/conversations", methods=["GET"])
+@workspace_login_required
+def list_folder_conversations(folder_id):
+    user_id = get_current_user_id()
+    search_query = (request.args.get("q") or "").strip()
+
+    try:
+        folder, err_response = find_owned_folder(user_id, folder_id)
+        if err_response:
+            return err_response
+
+        ensure_legacy_workspace_conversation(user_id, folder_id)
+
+        records = list(
+            conversations_collection.find({
+                "user_id": user_id,
+                "folder_id": folder_id,
+            }).sort("updated_at", -1)
+        )
+        if search_query:
+            matched_ids = search_matching_conversation_ids(
+                user_id, search_query, folder_id=folder_id
+            )
+            records = [item for item in records if str(item["_id"]) in matched_ids]
+
+        conv_ids = [str(item["_id"]) for item in records]
+        counts = get_conversation_message_counts(user_id, conv_ids)
+        folder_name = folder.get("name")
+
+        conversations = [
+            serialize_conversation(
+                item,
+                message_count=counts.get(str(item["_id"]), 0),
+                folder_name=folder_name,
+            )
+            for item in records
+        ]
+        return jsonify({
+            "folder_id": folder_id,
+            "query": search_query,
+            "conversations": conversations,
+            "grouped": group_conversations(conversations),
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace list folder conversations failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not load conversations."}), 500
+
+
+@workspace_bp.route("/conversations", methods=["GET"])
+@workspace_login_required
+def list_all_conversations():
+    user_id = get_current_user_id()
+    search_query = (request.args.get("q") or "").strip()
+
+    try:
+        folder_names = {
+            str(f["_id"]): f.get("name", "Untitled Folder")
+            for f in study_folders_collection.find({"user_id": user_id})
+        }
+        for fid in folder_names:
+            ensure_legacy_workspace_conversation(user_id, fid)
+
+        records = list(
+            conversations_collection.find({"user_id": user_id}).sort("updated_at", -1)
+        )
+        if search_query:
+            matched_ids = search_matching_conversation_ids(user_id, search_query)
+            records = [item for item in records if str(item["_id"]) in matched_ids]
+
+        conv_ids = [str(item["_id"]) for item in records]
+        counts = get_conversation_message_counts(user_id, conv_ids)
+
+        conversations = [
+            serialize_conversation(
+                item,
+                message_count=counts.get(str(item["_id"]), 0),
+                folder_name=folder_names.get(item.get("folder_id")),
+            )
+            for item in records
+        ]
+        return jsonify({
+            "query": search_query,
+            "conversations": conversations,
+            "grouped": group_conversations(conversations),
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace list all conversations failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not load conversations."}), 500
+
+
+@workspace_bp.route("/conversations/<conversation_id>", methods=["GET"])
+@workspace_login_required
+def get_conversation_detail(conversation_id):
+    user_id = get_current_user_id()
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        folder_id = conversation.get("folder_id")
+        folder = study_folders_collection.find_one({
+            "_id": ObjectId(folder_id),
+            "user_id": user_id,
+        }) if folder_id and ObjectId.is_valid(folder_id) else None
+
+        messages = get_conversation_messages(user_id, conversation_id)
+        return jsonify({
+            "conversation": serialize_conversation(
+                conversation,
+                message_count=len(messages),
+                folder_name=folder.get("name") if folder else None,
+            ),
+            "messages": [serialize_conversation_message(m) for m in messages],
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace get conversation failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not load conversation."}), 500
+
+
+@workspace_bp.route("/conversations/<conversation_id>/messages", methods=["POST"])
+@workspace_login_required
+def send_conversation_message(conversation_id):
+    user_id = get_current_user_id()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body."}), 400
+
+    question = data.get("question")
+    if not isinstance(question, str) or not question.strip():
+        return jsonify({"error": "Please enter a question."}), 400
+    question = question.strip()
+    if len(question) > MAX_QUESTION_LENGTH:
+        return (
+            jsonify({"error": f"Question must be {MAX_QUESTION_LENGTH} characters or fewer."}),
+            400,
+        )
+
+    raw_mode = data.get("mode") if "mode" in data else data.get("context_mode")
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        if raw_mode is None or raw_mode == "":
+            mode = conversation.get("context_mode") or DEFAULT_CHAT_MODE
+        else:
+            mode, mode_error = _validate_chat_mode(raw_mode)
+            if mode_error:
+                return jsonify({"error": mode_error}), 400
+
+        folder_id = conversation.get("folder_id", "")
+        folder, folder_err = find_owned_folder(user_id, folder_id)
+        if folder_err:
+            return folder_err
+
+        existing_messages = get_conversation_messages(user_id, conversation_id)
+        prompt_history = build_prompt_history_from_messages(existing_messages)
+
+        rag_result, rag_error = _run_folder_rag(
+            user_id, folder, question, mode, prompt_history
+        )
+        if rag_error:
+            return rag_error
+
+        user_ts = datetime.now(timezone.utc)
+        assistant_ts = datetime.now(timezone.utc)
+        if assistant_ts <= user_ts:
+            from datetime import timedelta
+            assistant_ts = user_ts + timedelta(microseconds=1000)
+
+        user_doc = {
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "folder_id": folder_id,
+            "chat_type": "conversation",
+            "role": "user",
+            "content": question,
+            "context_mode": mode,
+            "sources": {"pdf_sources": [], "youtube_sources": []},
+            "created_at": user_ts,
+        }
+        assistant_doc = {
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "folder_id": folder_id,
+            "chat_type": "conversation",
+            "role": "assistant",
+            "content": rag_result["answer"],
+            "context_mode": mode,
+            "sources": rag_result["sources"],
+            "created_at": assistant_ts,
+        }
+
+        user_insert = chat_messages_collection.insert_one(user_doc)
+        user_doc["_id"] = user_insert.inserted_id
+        assistant_insert = chat_messages_collection.insert_one(assistant_doc)
+        assistant_doc["_id"] = assistant_insert.inserted_id
+
+        update_fields = _build_conv_update(
+            conversation, existing_messages, question, mode, assistant_ts
+        )
+        conversations_collection.update_one(
+            {"_id": conversation["_id"], "user_id": user_id},
+            {"$set": update_fields},
+        )
+        conversation.update(update_fields)
+        touch_folder(user_id, folder["_id"])
+
+        return jsonify({
+            "conversation": serialize_conversation(
+                conversation,
+                message_count=len(existing_messages) + 2,
+                folder_name=folder.get("name"),
+            ),
+            "user_message": serialize_conversation_message(user_doc),
+            "assistant_message": serialize_conversation_message(assistant_doc),
+            "has_evidence": rag_result["has_evidence"],
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace conversation DB error: %s", type(error).__name__
+        )
+        return jsonify({"error": "Database error while saving your message."}), 500
+
+    except Exception as error:
+        current_app.logger.error(
+            "Workspace conversation AI error: %s", type(error).__name__
+        )
+        return jsonify({"error": "AI request failed. Please try again."}), 502
+
+
+def _build_conv_update(conversation, existing_messages, question, mode, updated_at):
+    fields = {"context_mode": mode, "updated_at": updated_at}
+    current_title = (conversation.get("title") or "").strip()
+    if not existing_messages and (not current_title or current_title == "New Chat"):
+        fields["title"] = generate_conversation_title(question)
+    return fields
+
+
+@workspace_bp.route("/conversations/<conversation_id>", methods=["PATCH"])
+@workspace_login_required
+def update_conversation(conversation_id):
+    user_id = get_current_user_id()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body."}), 400
+
+    updates = {}
+    if "title" in data:
+        title, title_error = validate_conversation_title(data.get("title"), "")
+        if title_error:
+            return jsonify({"error": title_error}), 400
+        if not title:
+            return jsonify({"error": "Conversation title cannot be empty."}), 400
+        updates["title"] = title
+
+    if "context_mode" in data or "mode" in data:
+        raw_mode = data.get("context_mode") if "context_mode" in data else data.get("mode")
+        mode, mode_error = _validate_chat_mode(raw_mode)
+        if mode_error:
+            return jsonify({"error": mode_error}), 400
+        updates["context_mode"] = mode
+
+    if not updates:
+        return jsonify({"error": "Provide a title or context_mode to update."}), 400
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        if "title" in updates:
+            updates["updated_at"] = datetime.now(timezone.utc)
+
+        conversations_collection.update_one(
+            {"_id": conversation["_id"], "user_id": user_id},
+            {"$set": updates},
+        )
+        conversation.update(updates)
+
+        folder_id = conversation.get("folder_id")
+        folder = study_folders_collection.find_one({
+            "_id": ObjectId(folder_id),
+            "user_id": user_id,
+        }) if folder_id and ObjectId.is_valid(folder_id) else None
+        msg_count = len(get_conversation_messages(user_id, conversation_id))
+
+        return jsonify({
+            "success": True,
+            "conversation": serialize_conversation(
+                conversation,
+                message_count=msg_count,
+                folder_name=folder.get("name") if folder else None,
+            ),
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace update conversation failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not update conversation."}), 500
+
+
+@workspace_bp.route("/conversations/<conversation_id>", methods=["DELETE"])
+@workspace_login_required
+def delete_conversation(conversation_id):
+    user_id = get_current_user_id()
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        # Delete ONLY this conversation and its messages.
+        # Associated folder, PDFs, YouTube videos, and other chats stay untouched.
+        msg_result = chat_messages_collection.delete_many({
+            "user_id": user_id,
+            "chat_type": "conversation",
+            "conversation_id": conversation_id,
+        })
+        conversations_collection.delete_one({
+            "_id": conversation["_id"],
+            "user_id": user_id,
+        })
+
+        return jsonify({
+            "success": True,
+            "message": "Conversation deleted. Folder and study materials were preserved.",
+            "removed_messages": msg_result.deleted_count,
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace delete conversation failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not delete conversation."}), 500
+
+
+@workspace_bp.route("/conversations/<conversation_id>/clear", methods=["POST"])
+@workspace_login_required
+def clear_conversation(conversation_id):
+    user_id = get_current_user_id()
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        msg_result = chat_messages_collection.delete_many({
+            "user_id": user_id,
+            "chat_type": "conversation",
+            "conversation_id": conversation_id,
+        })
+        now = datetime.now(timezone.utc)
+        conversations_collection.update_one(
+            {"_id": conversation["_id"], "user_id": user_id},
+            {"$set": {"updated_at": now}},
+        )
+
+        return jsonify({
+            "success": True,
+            "message": "Conversation cleared.",
+            "removed_messages": msg_result.deleted_count,
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace clear conversation failed: %s", type(error).__name__
+        )
+        return jsonify({"error": "Could not clear conversation."}), 500
+
+
+@workspace_bp.route("/conversations/<conversation_id>/regenerate", methods=["POST"])
+@workspace_login_required
+def regenerate_conversation_answer(conversation_id):
+    user_id = get_current_user_id()
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body."}), 400
+
+    raw_mode = data.get("mode") if "mode" in data else data.get("context_mode")
+
+    try:
+        conversation, err_response = find_owned_conversation(user_id, conversation_id)
+        if err_response:
+            return err_response
+
+        if raw_mode is None or raw_mode == "":
+            mode = conversation.get("context_mode") or DEFAULT_CHAT_MODE
+        else:
+            mode, mode_error = _validate_chat_mode(raw_mode)
+            if mode_error:
+                return jsonify({"error": mode_error}), 400
+
+        folder_id = conversation.get("folder_id", "")
+        folder, folder_err = find_owned_folder(user_id, folder_id)
+        if folder_err:
+            return folder_err
+
+        messages = get_conversation_messages(user_id, conversation_id)
+        last_user_idx = None
+        for idx in range(len(messages) - 1, -1, -1):
+            if messages[idx].get("role") == "user":
+                last_user_idx = idx
+                break
+
+        if last_user_idx is None:
+            return jsonify({"error": "No user question found to regenerate."}), 400
+
+        last_user_msg = messages[last_user_idx]
+        question = last_user_msg.get("content", "").strip()
+        if not question:
+            return jsonify({"error": "Cannot regenerate an empty question."}), 400
+
+        prior_history = build_prompt_history_from_messages(messages[:last_user_idx])
+        rag_result, rag_error = _run_folder_rag(
+            user_id, folder, question, mode, prior_history
+        )
+        if rag_error:
+            return rag_error
+
+        # Find the trailing assistant message after the last user message.
+        existing_assistant = None
+        for idx in range(last_user_idx + 1, len(messages)):
+            if messages[idx].get("role") == "assistant":
+                existing_assistant = messages[idx]
+                break
+
+        now = datetime.now(timezone.utc)
+        if existing_assistant is not None:
+            chat_messages_collection.update_one(
+                {"_id": existing_assistant["_id"], "user_id": user_id},
+                {"$set": {
+                    "content": rag_result["answer"],
+                    "context_mode": mode,
+                    "sources": rag_result["sources"],
+                    "created_at": now,
+                }},
+            )
+            assistant_doc = {
+                **existing_assistant,
+                "content": rag_result["answer"],
+                "context_mode": mode,
+                "sources": rag_result["sources"],
+                "created_at": now,
+            }
+            message_count = len(messages)
+        else:
+            assistant_doc = {
+                "conversation_id": conversation_id,
+                "user_id": user_id,
+                "folder_id": folder_id,
+                "chat_type": "conversation",
+                "role": "assistant",
+                "content": rag_result["answer"],
+                "context_mode": mode,
+                "sources": rag_result["sources"],
+                "created_at": now,
+            }
+            insert_res = chat_messages_collection.insert_one(assistant_doc)
+            assistant_doc["_id"] = insert_res.inserted_id
+            message_count = len(messages) + 1
+
+        conversations_collection.update_one(
+            {"_id": conversation["_id"], "user_id": user_id},
+            {"$set": {"context_mode": mode, "updated_at": now}},
+        )
+        conversation["context_mode"] = mode
+        conversation["updated_at"] = now
+        touch_folder(user_id, folder["_id"])
+
+        return jsonify({
+            "conversation": serialize_conversation(
+                conversation,
+                message_count=message_count,
+                folder_name=folder.get("name"),
+            ),
+            "assistant_message": serialize_conversation_message(assistant_doc),
+            "has_evidence": rag_result["has_evidence"],
+        })
+
+    except PyMongoError as error:
+        current_app.logger.exception(
+            "Workspace regenerate DB error: %s", type(error).__name__
+        )
+        return jsonify({"error": "Database error while regenerating answer."}), 500
+
+    except Exception as error:
+        current_app.logger.error(
+            "Workspace regenerate AI error: %s", type(error).__name__
         )
         return jsonify({"error": "AI request failed. Please try again."}), 502

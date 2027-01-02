@@ -7,6 +7,7 @@
   <title>AI Study Assistant</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 </head>
 
 <body>
@@ -78,7 +79,7 @@
           <div class="ws-header">
             <div>
               <h1>Study Workspace</h1>
-              <p class="ws-subtitle">Organize assignments, PDFs, and YouTube lectures into subject folders with a dedicated AI tutor.</p>
+              <p class="ws-subtitle">Organize assignments, PDFs, and YouTube lectures into subject folders with a ChatGPT-style AI tutor.</p>
             </div>
           </div>
 
@@ -100,82 +101,140 @@
           </div>
         </div>
 
-        <!-- Folder Details View -->
+        <!-- ChatGPT-Style Folder Workspace View -->
         <div id="workspaceFolderView" class="ws-hidden">
-          <div class="ws-folder-topbar">
-            <button type="button" id="wsBackButton" class="ws-btn-secondary">← Back to Workspaces</button>
-            <div class="ws-folder-heading">
-              <h1 id="wsActiveFolderTitle">Folder</h1>
-              <span id="wsActiveFolderCounts" class="ws-count-meta"></span>
-            </div>
-            <div class="ws-folder-actions">
-              <button type="button" id="wsRenameFolderBtn" class="ws-btn-secondary">Rename</button>
-              <button type="button" id="wsDeleteFolderBtn" class="ws-btn-danger">Delete Folder</button>
-            </div>
-          </div>
+          <div class="ws-shell" id="wsShell">
+            <div id="wsSidebarBackdrop" class="ws-sidebar-backdrop ws-hidden"></div>
 
-          <div class="ws-detail-grid">
-            <!-- Materials Column -->
-            <div class="ws-panel ws-materials-panel">
-              <h2>Folder Materials</h2>
-              <p id="wsMaterialsStatus" class="ws-status" role="status"></p>
+            <!-- Left Conversation History Sidebar -->
+            <aside id="wsChatSidebar" class="ws-conv-sidebar" aria-label="Conversation history">
+              <div class="ws-conv-sidebar-top">
+                <button type="button" id="wsNewChatBtn" class="ws-new-chat-btn">+ New Chat</button>
+                <button
+                  type="button"
+                  id="wsSidebarCollapseBtn"
+                  class="ws-icon-btn"
+                  title="Collapse sidebar"
+                  aria-label="Collapse conversation sidebar"
+                >⟨</button>
+              </div>
 
-              <div class="ws-material-block">
-                <h3>PDFs &amp; Assignments</h3>
-                <div id="wsPdfList" class="ws-material-list"></div>
-                <div class="ws-add-row">
-                  <select id="wsPdfSelect" aria-label="Select an uploaded PDF">
-                    <option value="">Select an uploaded PDF...</option>
-                  </select>
-                  <button type="button" id="wsAddPdfBtn">Add PDF</button>
+              <div class="ws-search-wrap">
+                <input
+                  type="search"
+                  id="wsSearchInput"
+                  class="ws-search-input"
+                  placeholder="Search conversations..."
+                  aria-label="Search conversations"
+                  autocomplete="off"
+                >
+              </div>
+
+              <div id="wsConversationList" class="ws-conv-list" aria-live="polite">
+                <p class="ws-conv-empty">No conversations yet.</p>
+              </div>
+            </aside>
+
+            <!-- Main Chat Pane -->
+            <div class="ws-chat-main">
+              <header class="ws-chat-topbar">
+                <div class="ws-topbar-left">
+                  <button
+                    type="button"
+                    id="wsSidebarOpenBtn"
+                    class="ws-btn-secondary ws-btn-small ws-sidebar-open-btn"
+                    title="Show conversation history"
+                    aria-label="Show conversation sidebar"
+                  >☰ Chats</button>
+                  <button type="button" id="wsBackButton" class="ws-btn-secondary ws-btn-small">← Folders</button>
+                  <div class="ws-title-group">
+                    <h2 id="wsActiveConvTitle" class="ws-active-conv-title">New Chat</h2>
+                    <span id="wsActiveFolderTitle" class="ws-folder-pill">Folder</span>
+                  </div>
+                </div>
+
+                <div class="ws-topbar-right">
+                  <button type="button" id="wsRenameConvBtn" class="ws-btn-secondary ws-btn-small" title="Rename conversation">Rename</button>
+                  <button type="button" id="wsToggleMaterialsBtn" class="ws-btn-secondary ws-btn-small" aria-expanded="false">
+                    Materials <span id="wsActiveFolderCounts" class="ws-pill-count">0</span>
+                  </button>
+                  <button type="button" id="wsClearChatBtn" class="ws-btn-secondary ws-btn-small">Clear</button>
+                </div>
+              </header>
+
+              <!-- Collapsible Materials & Folder Management Drawer -->
+              <div id="wsMaterialsDrawer" class="ws-materials-drawer ws-hidden">
+                <div class="ws-materials-drawer-head">
+                  <div>
+                    <h3>Folder Materials</h3>
+                    <span class="ws-drawer-sub">Add PDFs or YouTube lectures to ground answers inside this folder.</span>
+                  </div>
+                  <div class="ws-folder-actions">
+                    <button type="button" id="wsRenameFolderBtn" class="ws-btn-secondary ws-btn-small">Rename Folder</button>
+                    <button type="button" id="wsDeleteFolderBtn" class="ws-btn-danger ws-btn-small">Delete Folder</button>
+                  </div>
+                </div>
+                <p id="wsMaterialsStatus" class="ws-status" role="status"></p>
+
+                <div class="ws-materials-columns">
+                  <div class="ws-material-block">
+                    <h4>PDFs &amp; Assignments</h4>
+                    <div id="wsPdfList" class="ws-material-list"></div>
+                    <div class="ws-add-row">
+                      <select id="wsPdfSelect" aria-label="Select an uploaded PDF">
+                        <option value="">Select an uploaded PDF...</option>
+                      </select>
+                      <button type="button" id="wsAddPdfBtn">Add PDF</button>
+                    </div>
+                  </div>
+
+                  <div class="ws-material-block">
+                    <h4>YouTube Lectures</h4>
+                    <div id="wsYoutubeList" class="ws-material-list"></div>
+                    <form id="wsAddYoutubeForm" class="ws-youtube-form">
+                      <input
+                        type="url"
+                        id="wsYoutubeUrl"
+                        placeholder="Paste YouTube lecture URL..."
+                        required
+                      >
+                      <input
+                        type="text"
+                        id="wsYoutubeTitle"
+                        placeholder="Optional lecture title (e.g., DBMS Lecture 1)"
+                        maxlength="160"
+                      >
+                      <button type="submit" id="wsAddYoutubeBtn">Add Lecture</button>
+                    </form>
+                  </div>
                 </div>
               </div>
 
-              <div class="ws-material-block">
-                <h3>YouTube Lectures</h3>
-                <div id="wsYoutubeList" class="ws-material-list"></div>
-                <form id="wsAddYoutubeForm" class="ws-youtube-form">
-                  <input
-                    type="url"
-                    id="wsYoutubeUrl"
-                    placeholder="Paste YouTube lecture URL..."
-                    required
-                  >
-                  <input
-                    type="text"
-                    id="wsYoutubeTitle"
-                    placeholder="Optional lecture title (e.g., DBMS Lecture 1)"
-                    maxlength="160"
-                  >
-                  <button type="submit" id="wsAddYoutubeBtn">Add Lecture</button>
-                </form>
-              </div>
-            </div>
-
-            <!-- Chatbot Column -->
-            <div class="ws-panel ws-chat-panel">
-              <div class="ws-chat-header">
-                <h2>Workspace Chatbot</h2>
-                <button type="button" id="wsClearChatBtn" class="ws-btn-secondary ws-btn-small">Clear Chat</button>
+              <!-- Context Mode Selector -->
+              <div class="ws-mode-bar">
+                <div class="ws-mode-selector" role="group" aria-label="Context mode">
+                  <button type="button" class="ws-mode-btn" data-mode="assignment">Assignment only</button>
+                  <button type="button" class="ws-mode-btn" data-mode="youtube">YouTube only</button>
+                  <button type="button" class="ws-mode-btn active" data-mode="both">Both</button>
+                </div>
+                <span id="wsModeHint" class="ws-mode-hint">Answering from both PDFs and YouTube transcripts inside this folder.</span>
               </div>
 
-              <div class="ws-mode-selector" role="group" aria-label="Context mode">
-                <button type="button" class="ws-mode-btn" data-mode="assignment">Assignment only</button>
-                <button type="button" class="ws-mode-btn" data-mode="youtube">YouTube only</button>
-                <button type="button" class="ws-mode-btn active" data-mode="both">Both</button>
-              </div>
-              <p id="wsModeHint" class="ws-mode-hint">Answering from both PDFs and YouTube transcripts inside this folder.</p>
-
+              <!-- Scrollable Conversation Messages -->
               <div id="wsChatBox" class="ws-chat-box" aria-live="polite"></div>
-              <p id="wsChatStatus" class="ws-status" role="status"></p>
 
-              <div class="ws-chat-input-area">
+              <!-- Status / Error Toast -->
+              <p id="wsChatStatus" class="ws-status ws-chat-status" role="status"></p>
+
+              <!-- Bottom-Docked Composer -->
+              <div class="ws-composer">
                 <textarea
                   id="wsQuestionInput"
-                  placeholder="Ask a question about this folder's materials..."
+                  rows="1"
+                  placeholder="Ask anything about this folder's materials... (Enter to send, Shift+Enter for new line)"
                   maxlength="2000"
                 ></textarea>
-                <button type="button" id="wsAskBtn">Ask AI</button>
+                <button type="button" id="wsAskBtn" class="ws-send-btn">Send</button>
               </div>
             </div>
           </div>
@@ -186,6 +245,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script src="{{ url_for('static', filename='script.js') }}"></script>
   <script src="{{ url_for('static', filename='workspace.js') }}"></script>
 </body>

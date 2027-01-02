@@ -16,6 +16,7 @@ _mongo_stub.documents_collection = None
 _mongo_stub.study_folders_collection = None
 _mongo_stub.study_materials_collection = None
 _mongo_stub.youtube_videos_collection = None
+_mongo_stub.conversations_collection = None
 sys.modules.setdefault("mongodb_client", _mongo_stub)
 
 import study_workspace
@@ -50,10 +51,15 @@ class FakeCollection:
         self.unique_keys = unique_keys or []
 
     def _matches(self, doc, query):
+        import re as _re
         for key, expected in query.items():
             actual = doc.get(key)
             if isinstance(expected, dict) and "$ne" in expected:
                 if actual == expected["$ne"]:
+                    return False
+            elif isinstance(expected, dict) and "$regex" in expected:
+                flags = _re.IGNORECASE if "i" in expected.get("$options", "") else 0
+                if not isinstance(actual, str) or not _re.search(expected["$regex"], actual, flags):
                     return False
             elif actual != expected:
                 return False
@@ -120,6 +126,7 @@ class WorkspaceFoldersTestCase(unittest.TestCase):
             unique_keys=[("user_id", "folder_id", "material_type", "ref_id")]
         )
         self.chats = FakeCollection()
+        self.conversations = FakeCollection()
         self.documents = FakeCollection()
         self.videos = FakeCollection()
 
@@ -127,6 +134,7 @@ class WorkspaceFoldersTestCase(unittest.TestCase):
             patch.object(study_workspace, "study_folders_collection", self.folders),
             patch.object(study_workspace, "study_materials_collection", self.materials),
             patch.object(study_workspace, "chat_messages_collection", self.chats),
+            patch.object(study_workspace, "conversations_collection", self.conversations),
             patch.object(study_workspace, "documents_collection", self.documents),
             patch.object(study_workspace, "youtube_videos_collection", self.videos),
         ]

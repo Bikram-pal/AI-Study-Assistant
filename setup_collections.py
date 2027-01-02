@@ -6,7 +6,8 @@ from mongodb_client import (
     user_activity_collection,
     study_folders_collection,
     study_materials_collection,
-    youtube_videos_collection
+    youtube_videos_collection,
+    conversations_collection
 )
 
 # Create collections if they do not already exist.
@@ -16,7 +17,8 @@ for collection in [
     user_activity_collection,
     study_folders_collection,
     study_materials_collection,
-    youtube_videos_collection
+    youtube_videos_collection,
+    conversations_collection
 ]:
     if collection.name not in db.list_collection_names():
         db.create_collection(collection.name)
@@ -64,6 +66,27 @@ youtube_videos_collection.create_index(
     [("user_id", 1), ("video_id", 1)],
     unique=True
 )
+
+# ChatGPT-style Conversations indexes (non-destructive, additive).
+conversations_collection.create_index([
+    ("user_id", 1),
+    ("folder_id", 1),
+    ("updated_at", -1)
+])
+conversations_collection.create_index([
+    ("user_id", 1),
+    ("updated_at", -1)
+])
+chat_messages_collection.create_index([
+    ("user_id", 1),
+    ("conversation_id", 1),
+    ("created_at", 1)
+])
+chat_messages_collection.create_index([
+    ("user_id", 1),
+    ("chat_type", 1),
+    ("created_at", -1)
+])
 
 print("Student data collections created successfully!")
 print("Collections:", sorted(db.list_collection_names()))
