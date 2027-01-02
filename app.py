@@ -23,6 +23,13 @@ from rag import create_document_store
 from youtube_handler import get_transcript
 from youtube_store import YouTubeStore
 from auth_backend import auth_bp
+from study_workspace import (
+    workspace_bp,
+    remove_pdf_material_links,
+    persist_youtube_video,
+    restore_youtube_store,
+    set_workspace_providers,
+)
 from bson import ObjectId
 from datetime import datetime, timezone
 from mongodb_client import documents_collection
@@ -60,6 +67,7 @@ def handle_file_too_large(error):
         "error": "Upload too large. The maximum allowed file size is 26 MB."
     }), 413
 app.register_blueprint(auth_bp)
+app.register_blueprint(workspace_bp)
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
@@ -133,9 +141,21 @@ def get_youtube_store():
     user_id = get_student_id()
 
     if user_id not in student_youtube_stores:
-        student_youtube_stores[user_id] = YouTubeStore()
+        store = YouTubeStore()
+        try:
+            restore_youtube_store(user_id, store)
+        except Exception as error:
+            print("YOUTUBE STORE RESTORE ERROR:", type(error).__name__)
+        student_youtube_stores[user_id] = store
 
     return student_youtube_stores[user_id]
+
+
+set_workspace_providers(
+    pdf_store_provider=get_pdf_store,
+    youtube_store_provider=get_youtube_store,
+    groq_client=client,
+)
 
 
 # ==========================================
@@ -515,6 +535,9 @@ def delete_document(document_id):
         "user_id": user_id
     })
 
+    # Clean up any Study Workspace links referencing this deleted PDF.
+    remove_pdf_material_links(user_id, document_id)
+
     store = student_pdf_stores.get(user_id)
     if store:
         store.remove_pdf(document_id)
@@ -801,8 +824,21 @@ def load_youtube():
 
         chunk_count = store.add_transcript(
             video["transcript"],
-            video["video_id"]
+            video["video_id"],
+            segments=video.get("segments"),
+            title=video.get("title")
         )
+
+        # Persist transcript, segments, and timestamps so they survive restarts
+        # and can be reused directly inside Study Workspace folders.
+        try:
+            persist_youtube_video(
+                get_student_id(),
+                video,
+                chunk_count=chunk_count
+            )
+        except Exception as persist_error:
+            print("YOUTUBE PERSIST ERROR:", type(persist_error).__name__)
 
         video_info = {
             "video_id": video["video_id"],

@@ -1,0 +1,472 @@
+/* ==========================================
+   STUDY WORKSPACE
+   Matches existing #17213a / #5367e8 / #f4f6fb palette
+   ========================================== */
+
+#workspace {
+    background: white;
+    padding: 30px;
+    border-radius: 14px;
+    box-shadow: 0 4px 20px rgba(30, 45, 80, 0.06);
+}
+
+.ws-hidden {
+    display: none !important;
+}
+
+.ws-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.ws-subtitle {
+    color: #68758a;
+    line-height: 1.5;
+    margin-top: 4px;
+}
+
+.ws-status {
+    min-height: 20px;
+    margin: 8px 0 14px;
+    font-size: 14px;
+    color: #5367e8;
+}
+
+.ws-status.ws-error {
+    color: #c23b3b;
+}
+
+.ws-empty {
+    color: #788397;
+    background: #f7f8fc;
+    border: 1px dashed #d4dae8;
+    border-radius: 10px;
+    padding: 18px;
+    text-align: center;
+    font-size: 14px;
+}
+
+/* Buttons */
+
+.ws-btn-secondary {
+    background: #eef2ff;
+    color: #2f43a8;
+    border: 1px solid #d7e0ff;
+}
+
+.ws-btn-secondary:hover {
+    background: #dfe7ff;
+}
+
+.ws-btn-danger {
+    background: #fdecec;
+    color: #b43030;
+    border: 1px solid #f7cccc;
+}
+
+.ws-btn-danger:hover {
+    background: #f9d5d5;
+}
+
+.ws-btn-small {
+    padding: 7px 12px;
+    font-size: 13px;
+}
+
+/* Create Folder Bar */
+
+.ws-create-bar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: #f5f7ff;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid #e3e8f7;
+}
+
+.ws-create-bar input[type="text"] {
+    flex: 1;
+    min-width: 220px;
+    max-width: none;
+    margin: 0;
+}
+
+/* Folder Grid & Cards */
+
+.ws-folder-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 16px;
+    margin-top: 8px;
+}
+
+.ws-folder-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    background: #ffffff;
+    border: 1px solid #e1e6ef;
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: 0 2px 10px rgba(30, 45, 80, 0.04);
+    transition: border-color 0.2s ease, transform 0.15s ease;
+}
+
+.ws-folder-card:hover {
+    border-color: #5367e8;
+    transform: translateY(-2px);
+}
+
+.ws-folder-card-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #1d2942;
+    overflow-wrap: anywhere;
+}
+
+.ws-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.ws-badge {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #eef2ff;
+    color: #364bb5;
+}
+
+.ws-badge-yt {
+    background: #fff0f0;
+    color: #b43030;
+}
+
+.ws-card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ws-card-actions button {
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+/* Folder Details Header */
+
+.ws-folder-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 18px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid #e4e8f0;
+}
+
+.ws-folder-heading {
+    flex: 1;
+    min-width: 180px;
+}
+
+.ws-folder-heading h1 {
+    font-size: 26px;
+    margin-bottom: 2px;
+}
+
+.ws-count-meta {
+    font-size: 13px;
+    color: #68758a;
+}
+
+.ws-folder-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Details Two-Column Layout */
+
+.ws-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(290px, 360px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.ws-panel {
+    background: #f9fafd;
+    border: 1px solid #e4e8f0;
+    border-radius: 12px;
+    padding: 20px;
+    min-width: 0;
+}
+
+.ws-panel h2 {
+    font-size: 19px;
+    margin-bottom: 6px;
+}
+
+.ws-material-block {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #e5e9f2;
+}
+
+.ws-material-block h3 {
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #5b677e;
+    margin-bottom: 10px;
+}
+
+.ws-material-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.ws-material-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    background: #ffffff;
+    border: 1px solid #e1e6ef;
+    border-radius: 9px;
+    padding: 10px 12px;
+}
+
+.ws-material-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.ws-material-name {
+    display: block;
+    font-weight: 600;
+    font-size: 14px;
+    color: #24324c;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+
+a.ws-material-name:hover {
+    color: #5367e8;
+    text-decoration: underline;
+}
+
+.ws-material-meta {
+    display: block;
+    font-size: 12px;
+    color: #788397;
+    margin-top: 2px;
+}
+
+.ws-add-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ws-add-row select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #d7ddea;
+    border-radius: 8px;
+    background: white;
+    color: #263247;
+    font: inherit;
+    font-size: 14px;
+}
+
+.ws-youtube-form input[type="url"],
+.ws-youtube-form input[type="text"] {
+    max-width: none;
+    margin: 0 0 8px 0;
+    padding: 10px 12px;
+    font-size: 14px;
+}
+
+/* Workspace Chatbot */
+
+.ws-chat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.ws-mode-selector {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 5px;
+    background: #ebeff9;
+    border-radius: 10px;
+}
+
+.ws-mode-btn {
+    background: transparent;
+    color: #394866;
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 7px;
+}
+
+.ws-mode-btn:hover {
+    background: #dce3f7;
+}
+
+.ws-mode-btn.active {
+    background: #5367e8;
+    color: #ffffff;
+}
+
+.ws-mode-hint {
+    font-size: 12px;
+    color: #68758a;
+    margin: 8px 0 12px;
+}
+
+.ws-chat-box {
+    background: #ffffff;
+    border: 1px solid #e1e6ef;
+    border-radius: 10px;
+    padding: 14px;
+    min-height: 220px;
+    max-height: 500px;
+    overflow-y: auto;
+}
+
+.ws-mode-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eef2ff;
+    color: #3f52bd;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+.ws-chat-input-area {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.ws-chat-input-area textarea {
+    max-width: none;
+    margin: 0;
+    min-height: 84px;
+}
+
+.ws-chat-input-area button {
+    align-self: flex-end;
+}
+
+/* Source Citations */
+
+.ws-citations {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e9f1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ws-citations-heading {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #5b677e;
+}
+
+.ws-citation-item {
+    border: 1px solid #e1e6ef;
+    border-radius: 8px;
+    background: #f8fafe;
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+.ws-citation-item.ws-citation-yt {
+    background: #fff9f9;
+    border-color: #f3dada;
+}
+
+.ws-citation-item summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #273653;
+}
+
+.ws-citation-link {
+    display: inline-block;
+    margin-top: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #5367e8;
+    text-decoration: none;
+}
+
+.ws-citation-link:hover {
+    text-decoration: underline;
+}
+
+.ws-citation-preview {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #4f5b72;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Responsive */
+
+@media (max-width: 960px) {
+    .ws-detail-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 768px) {
+    #workspace {
+        padding: 18px;
+    }
+
+    .ws-create-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .ws-folder-topbar {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .ws-chat-input-area button {
+        align-self: stretch;
+    }
+}

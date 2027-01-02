@@ -482,6 +482,90 @@ class DocumentStore:
         ranked_results.sort(key=lambda item: item["score"], reverse=True)
         return ranked_results[:top_k]
 
+    def search_documents(self, question, allowed_document_ids, top_k=5):
+        """Search only chunks belonging to the given document IDs."""
+        allowed = {str(doc_id) for doc_id in (allowed_document_ids or []) if doc_id}
+        if not allowed or not self.chunks:
+            return []
+
+        scoped_chunks = [
+            chunk for chunk in self.chunks
+            if str(chunk.get("document_id", "")) in allowed
+        ]
+        if not scoped_chunks:
+            return []
+
+        query_embedding = self.model.encode(
+            [question],
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+            show_progress_bar=False
+        )
+        query_embedding = np.asarray(query_embedding, dtype="float32")[0]
+
+        chunk_embeddings = self.model.encode(
+            [chunk["text"] for chunk in scoped_chunks],
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+            show_progress_bar=False
+        )
+        chunk_embeddings = np.asarray(chunk_embeddings, dtype="float32")
+        semantic_scores = chunk_embeddings @ query_embedding
+
+        exercise_match = re.search(
+            r"\b(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
+            question,
+            re.IGNORECASE
+        )
+        if not exercise_match:
+            exercise_match = re.search(r"\b(\d+\.\d+)\b", question)
+        exercise_number = exercise_match.group(1) if exercise_match else None
+        exercise_pattern = (
+            re.compile(
+                r"(?<!\d)(?:exercise\s*)?" + re.escape(exercise_number) + r"(?!\d)",
+                re.IGNORECASE
+            )
+            if exercise_number
+            else None
+        )
+
+        closure_target = self.extract_closure_target(question)
+        ranked_results = []
+
+        for chunk, sem_score in zip(scoped_chunks, semantic_scores):
+            semantic_score = float(sem_score)
+            keyword = self.keyword_score(question, chunk["text"])
+            exercise_score = (
+                1.0
+                if exercise_pattern and exercise_pattern.search(chunk["text"])
+                else 0.0
+            )
+            closure_score = self.closure_target_score(closure_target, chunk["text"])
+
+            combined_score = (
+                0.55 * semantic_score
+                + 0.20 * keyword
+                + 0.15 * exercise_score
+                + 0.35 * closure_score
+            )
+            if exercise_score:
+                combined_score += 0.50
+
+            ranked_results.append({
+                "filename": chunk["filename"],
+                "document_id": chunk.get("document_id"),
+                "page": chunk["page"],
+                "page_number": chunk["page"],
+                "text": chunk["text"],
+                "score": float(combined_score),
+                "semantic_score": semantic_score,
+                "keyword_score": float(keyword),
+                "exercise_match": bool(exercise_score),
+            })
+
+        ranked_results.sort(key=lambda item: item["score"], reverse=True)
+        return ranked_results[:top_k]
+
 
 embedding_model = SentenceTransformer(
     "sentence-transformers/all-MiniLM-L6-v2"

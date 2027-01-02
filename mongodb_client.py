@@ -27,6 +27,9 @@ users_collection = db["users"]
 documents_collection = db["documents"]
 chat_messages_collection = db["chat_messages"]
 user_activity_collection = db["user_activity"]
+study_folders_collection = db["study_folders"]
+study_materials_collection = db["study_materials"]
+youtube_videos_collection = db["youtube_videos"]
 
 
 def test_connection():
