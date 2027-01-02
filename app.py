@@ -1,17 +1,29 @@
-from flask import Flask, render_template, request, jsonify, session
-from groq import Groq
-from dotenv import load_dotenv
-
-from rag import document_store
-from youtube_handler import get_transcript
-from youtube_store import youtube_store
 
 import os
 import re
+from functools import wraps
+
+from flask import (
+    Flask,
+    render_template,
+    request,
+    jsonify,
+    session,
+    redirect,
+    url_for
+)
+
+from dotenv import load_dotenv
+from groq import Groq
+
+from rag import create_document_store
+from youtube_handler import get_transcript
+from youtube_store import YouTubeStore
+from auth_backend import auth_bp
 
 
 # ==========================================
-# ENVIRONMENT SETUP
+# CONFIGURATION
 # ==========================================
 
 load_dotenv()
@@ -30,34 +42,109 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=3600
 )
 
-client = Groq(
-    api_key=os.getenv("GROQ_API_KEY")
-)
+app.register_blueprint(auth_bp)
 
-# Currently loaded YouTube video
-active_youtube_video = None
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-# Maximum previous conversation turns
 MAX_HISTORY = 8
 
 
 # ==========================================
-# CONVERSATION MEMORY HELPERS
+# PER-STUDENT MEMORY STORES
+# ==========================================
+
+student_pdf_stores = {}
+student_youtube_stores = {}
+student_youtube_videos = {}
+
+
+def get_student_id():
+    return session.get("user_id")
+
+
+def get_pdf_store():
+    user_id = get_student_id()
+
+    if user_id not in student_pdf_stores:
+        student_pdf_stores[user_id] = create_document_store()
+
+    return student_pdf_stores[user_id]
+
+
+def get_youtube_store():
+    user_id = get_student_id()
+
+    if user_id not in student_youtube_stores:
+        student_youtube_stores[user_id] = YouTubeStore()
+
+    return student_youtube_stores[user_id]
+
+
+# ==========================================
+# AUTHENTICATION PROTECTION
+# ==========================================
+
+def login_required(function):
+
+    @wraps(function)
+    def decorated_function(*args, **kwargs):
+
+        if not get_student_id():
+            if request.path.startswith("/api/") or request.is_json:
+                return jsonify({
+                    "error": "Please log in to continue."
+                }), 401
+
+            return redirect(url_for("login_page"))
+
+        return function(*args, **kwargs)
+
+    return decorated_function
+
+
+@app.route("/login")
+def login_page():
+
+    if get_student_id():
+        return redirect(url_for("dashboard"))
+
+    return render_template("login.html")
+
+
+@app.route("/register")
+def register_page():
+
+    if get_student_id():
+        return redirect(url_for("dashboard"))
+
+    return render_template("register.html")
+
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+
+    return render_template(
+        "dashboard.html",
+        full_name=session.get("full_name"),
+        email=session.get("email")
+    )
+
+
+# ==========================================
+# CONVERSATION MEMORY
 # ==========================================
 
 def get_history(key):
-    """Retrieve conversation history from Flask session."""
     return session.get(key, [])
 
 
 def save_history(key, history):
-    """Save only the most recent conversation turns."""
     session[key] = history[-MAX_HISTORY:]
     session.modified = True
 
 
 def build_history_messages(history):
-    """Convert saved history into Groq chat messages."""
 
     messages = []
 
@@ -76,7 +163,6 @@ def build_history_messages(history):
 
 
 def clear_history(key):
-    """Clear a particular conversation history."""
     session.pop(key, None)
     session.modified = True
 
@@ -86,6 +172,7 @@ def clear_history(key):
 # ==========================================
 
 @app.route("/")
+@login_required
 def home():
     return render_template("index.html")
 
@@ -95,6 +182,7 @@ def home():
 # ==========================================
 
 @app.route("/upload", methods=["POST"])
+@login_required
 def upload_file():
 
     files = request.files.getlist("files")
@@ -105,6 +193,7 @@ def upload_file():
         }), 400
 
     uploaded = []
+    store = get_pdf_store()
 
     for file in files:
 
@@ -112,13 +201,16 @@ def upload_file():
             continue
 
         if not file.filename.lower().endswith(".pdf"):
+            uploaded.append({
+                "filename": file.filename,
+                "error": "Only PDF files are accepted."
+            })
             continue
 
         try:
-
             pdf_data = file.read()
 
-            chunk_count = document_store.add_pdf(
+            chunk_count = store.add_pdf(
                 pdf_data,
                 file.filename
             )
@@ -129,7 +221,6 @@ def upload_file():
             })
 
         except Exception as error:
-
             uploaded.append({
                 "filename": file.filename,
                 "error": str(error)
@@ -145,10 +236,10 @@ def upload_file():
 # ==========================================
 
 @app.route("/ask", methods=["POST"])
+@login_required
 def ask_ai():
 
-    data = request.get_json() or {}
-
+    data = request.get_json(silent=True) or {}
     question = data.get("question", "").strip()
 
     if not question:
@@ -156,10 +247,9 @@ def ask_ai():
             "error": "Please enter a question."
         }), 400
 
-    history = get_history("pdf_history")
+    store = get_pdf_store()
 
-    # Retrieve relevant PDF passages.
-    results = document_store.search(
+    results = store.search(
         question,
         top_k=5
     )
@@ -169,7 +259,6 @@ def ask_ai():
             "error": "No relevant study material found."
         }), 400
 
-    # Exercise number matching.
     exercise_match = re.search(
         r"\b(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
         question,
@@ -202,7 +291,6 @@ def ask_ai():
         ]
 
         if not exact_results:
-
             return jsonify({
                 "error": (
                     f"Exercise {exercise_number} "
@@ -212,21 +300,18 @@ def ask_ai():
 
         results = exact_results[:2]
 
-    context_parts = []
-
-    for item in results:
-
-        context_parts.append(
-            f"""
+    context = "\n\n".join(
+        f"""
 DOCUMENT: {item['filename']}
 PDF PAGE: {item['page']}
 
 CONTENT:
 {item['text'][:2500]}
 """
-        )
+        for item in results
+    )
 
-    context = "\n\n".join(context_parts)
+    history = get_history("pdf_history")
 
     prompt = f"""
 You are an expert Database Management Systems tutor.
@@ -241,19 +326,15 @@ Instructions:
 5. Do not invent functional dependencies.
 6. Clearly identify assumptions.
 7. Include document filename and PDF page references.
-8. Use previous conversation context when answering follow-up questions.
-9. If the current question refers to an earlier answer, explain that topic using the relevant PDF content.
+8. Use previous conversation context for follow-up questions.
 
 PREVIOUS CONVERSATION:
-
 {build_history_messages(history)}
 
 STUDY MATERIAL:
-
 {context}
 
 STUDENT QUESTION:
-
 {question}
 
 Provide a complete and accurate answer.
@@ -269,8 +350,7 @@ Provide a complete and accurate answer.
                     "content": (
                         "You are an expert study tutor. "
                         "Give accurate explanations with clear steps. "
-                        "Use Markdown formatting for headings, "
-                        "lists, tables and code where appropriate."
+                        "Use Markdown formatting."
                     )
                 },
                 {
@@ -286,16 +366,10 @@ Provide a complete and accurate answer.
         answer = choice.message.content or ""
 
         if not answer.strip():
-
             return jsonify({
-                "error": (
-                    "Groq returned an empty answer. "
-                    "Finish reason: "
-                    + str(choice.finish_reason)
-                )
+                "error": "Groq returned an empty answer."
             }), 502
 
-        # Save conversation only after successful answer.
         history.append({
             "question": question,
             "answer": answer
@@ -306,7 +380,6 @@ Provide a complete and accurate answer.
         source_details = []
 
         for item in results:
-
             source = {
                 "filename": item["filename"],
                 "page": item["page"]
@@ -329,15 +402,16 @@ Provide a complete and accurate answer.
         print("PDF AI ERROR:", repr(error))
 
         return jsonify({
-            "error": f"AI request failed: {str(error)}"
+            "error": "AI request failed. Please try again."
         }), 500
 
 
 # ==========================================
-# CLEAR PDF CONVERSATION
+# CLEAR PDF CHAT
 # ==========================================
 
 @app.route("/clear/pdf", methods=["POST"])
+@login_required
 def clear_pdf_chat():
 
     clear_history("pdf_history")
@@ -353,12 +427,10 @@ def clear_pdf_chat():
 # ==========================================
 
 @app.route("/youtube/load", methods=["POST"])
+@login_required
 def load_youtube():
 
-    global active_youtube_video
-
-    data = request.get_json() or {}
-
+    data = request.get_json(silent=True) or {}
     url = data.get("url", "").strip()
 
     if not url:
@@ -368,39 +440,31 @@ def load_youtube():
 
     try:
 
-        print("\nLoading YouTube transcript...")
-
         video = get_transcript(url)
 
-        transcript = video["transcript"]
-        video_id = video["video_id"]
+        store = get_youtube_store()
 
-        youtube_store.chunks.clear()
-        youtube_store.index = None
-
-        chunk_count = youtube_store.add_transcript(
-            transcript,
-            video_id
+        chunk_count = store.add_transcript(
+            video["transcript"],
+            video["video_id"]
         )
 
-        active_youtube_video = {
-            "video_id": video_id,
+        video_info = {
+            "video_id": video["video_id"],
             "language": video["language"],
             "language_code": video["language_code"],
             "generated": video["generated"],
             "chunks": chunk_count
         }
 
-        # A new video starts a new YouTube conversation.
-        clear_history("youtube_history")
+        student_youtube_videos[get_student_id()] = video_info
 
-        print("YouTube video loaded:", video_id)
-        print("Transcript chunks:", chunk_count)
+        clear_history("youtube_history")
 
         return jsonify({
             "success": True,
             "message": "YouTube transcript loaded successfully!",
-            "video_id": video_id,
+            "video_id": video["video_id"],
             "language": video["language"],
             "generated": video["generated"],
             "chunks": chunk_count
@@ -420,94 +484,75 @@ def load_youtube():
 # ==========================================
 
 @app.route("/youtube/ask", methods=["POST"])
+@login_required
 def ask_youtube():
 
-    if active_youtube_video is None:
+    video = student_youtube_videos.get(get_student_id())
 
+    if video is None:
         return jsonify({
             "error": "Please load a YouTube video first."
         }), 400
 
-    data = request.get_json() or {}
-
+    data = request.get_json(silent=True) or {}
     question = data.get("question", "").strip()
 
     if not question:
-
         return jsonify({
             "error": "Please enter a question."
         }), 400
 
-    history = get_history("youtube_history")
-
     try:
 
-        results = youtube_store.search(
+        results = get_youtube_store().search(
             question,
             top_k=3
         )
 
-        if not results:
+        # Only use passages from the currently active video.
+        results = [
+            item for item in results
+            if item["video_id"] == video["video_id"]
+        ]
 
+        if not results:
             return jsonify({
                 "error": "No relevant lecture content found."
             }), 404
 
-        context_parts = []
+        context = "\n\n".join(
+            f"LECTURE PASSAGE {i}:\n{item['text']}"
+            for i, item in enumerate(results, start=1)
+        )
 
-        for i, item in enumerate(results, start=1):
-
-            context_parts.append(
-                f"""
-LECTURE PASSAGE {i}:
-
-{item['text']}
-"""
-            )
-
-        context = "\n\n".join(context_parts)
+        history = get_history("youtube_history")
 
         prompt = f"""
 You are an expert AI learning assistant.
 
-The student is asking a question about a YouTube lecture.
+Use the retrieved YouTube transcript passages to answer.
 
-The transcript may contain Hindi, English, or a mixture
-of both languages.
-
-Use the retrieved transcript passages to answer.
-
-RULES:
-
+Rules:
 1. Base your answer on the lecture transcript.
 2. Explain concepts clearly and step by step.
-3. You may answer in English if the student asks in English.
-4. Preserve important technical terms.
-5. Use examples and pseudocode when helpful.
-6. Do not invent statements supposedly made by the lecturer.
-7. If the transcript does not contain enough information,
-   clearly say so.
-8. You may use general knowledge to clarify a concept,
-   but distinguish it from what the lecture explicitly says.
-9. Use previous conversation context to understand follow-up questions.
+3. Preserve technical terms.
+4. Use examples and pseudocode when helpful.
+5. Do not invent statements supposedly made by the lecturer.
+6. If the transcript does not contain enough information, say so.
+7. Distinguish general knowledge from lecture content.
+8. Use previous conversation context for follow-up questions.
 
-YOUTUBE VIDEO ID:
-
-{active_youtube_video['video_id']}
+VIDEO ID:
+{video['video_id']}
 
 PREVIOUS CONVERSATION:
-
 {build_history_messages(history)}
 
-RETRIEVED LECTURE TRANSCRIPT:
-
+LECTURE TRANSCRIPT:
 {context}
 
 STUDENT QUESTION:
-
 {question}
-
-Give a clear and useful educational answer.
 """
 
         completion = client.chat.completions.create(
@@ -517,9 +562,7 @@ Give a clear and useful educational answer.
                     "role": "system",
                     "content": (
                         "You are a helpful programming and "
-                        "data structures tutor. "
-                        "Use Markdown formatting for headings, "
-                        "lists, tables and code."
+                        "data structures tutor. Use Markdown."
                     )
                 },
                 {
@@ -532,27 +575,13 @@ Give a clear and useful educational answer.
         )
 
         choice = completion.choices[0]
-
         answer = choice.message.content or ""
 
-        print("\n========== YOUTUBE AI DEBUG ==========")
-        print("Question:", question)
-        print("Video:", active_youtube_video["video_id"])
-        print("Retrieved passages:", len(results))
-        print("Finish reason:", choice.finish_reason)
-        print("======================================\n")
-
         if not answer.strip():
-
             return jsonify({
-                "error": (
-                    "Groq returned an empty YouTube answer. "
-                    "Finish reason: "
-                    + str(choice.finish_reason)
-                )
+                "error": "Groq returned an empty YouTube answer."
             }), 502
 
-        # Save successful conversation.
         history.append({
             "question": question,
             "answer": answer
@@ -562,8 +591,8 @@ Give a clear and useful educational answer.
 
         return jsonify({
             "answer": answer,
-            "video_id": active_youtube_video["video_id"],
-            "language": active_youtube_video["language"],
+            "video_id": video["video_id"],
+            "language": video["language"],
             "sources": [
                 {
                     "video_id": item["video_id"],
@@ -579,15 +608,16 @@ Give a clear and useful educational answer.
         print("YOUTUBE AI ERROR:", repr(error))
 
         return jsonify({
-            "error": f"YouTube AI request failed: {str(error)}"
+            "error": "YouTube AI request failed. Please try again."
         }), 500
 
 
 # ==========================================
-# CLEAR YOUTUBE CONVERSATION
+# CLEAR YOUTUBE CHAT
 # ==========================================
 
 @app.route("/clear/youtube", methods=["POST"])
+@login_required
 def clear_youtube_chat():
 
     clear_history("youtube_history")
