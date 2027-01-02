@@ -1,24 +1,18 @@
+
 // ==========================================
 // MARKDOWN RENDERING
-// Used by BOTH PDF and YouTube AI answers
 // ==========================================
 
 function renderMarkdown(text) {
-
     if (typeof marked === "undefined" ||
         typeof DOMPurify === "undefined") {
-
         return null;
     }
 
-    const html = marked.parse(text);
-
-    return DOMPurify.sanitize(html);
+    return DOMPurify.sanitize(marked.parse(text));
 }
 
-
 function addAIAnswer(chatBox, answerText, sourceText) {
-
     const answer = document.createElement("div");
     answer.className = "ai-message";
 
@@ -39,17 +33,53 @@ function addAIAnswer(chatBox, answerText, sourceText) {
     answer.append(heading, content);
 
     if (sourceText) {
-
         const sources = document.createElement("small");
         sources.className = "answer-sources";
         sources.textContent = sourceText;
-
         answer.appendChild(sources);
     }
 
     chatBox.appendChild(answer);
-
     chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+
+// ==========================================
+// RESTORE CHAT HISTORY
+// ==========================================
+
+async function restoreChatHistory(chatType, chatBoxId, statusId) {
+    const chatBox = document.getElementById(chatBoxId);
+    const status = document.getElementById(statusId);
+
+    if (!chatBox) return;
+
+    try {
+        const response = await fetch(`/history/${chatType}`);
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Could not restore conversation.");
+        }
+
+        chatBox.innerHTML = "";
+
+        (data.history || []).forEach(item => {
+            const userMessage = document.createElement("p");
+            userMessage.className = "user-message";
+            userMessage.textContent = "You: " + item.question;
+            chatBox.appendChild(userMessage);
+
+            addAIAnswer(chatBox, item.answer, null);
+        });
+
+        chatBox.scrollTop = chatBox.scrollHeight;
+
+    } catch (error) {
+        if (status) {
+            status.textContent = "Could not restore chat: " + error.message;
+        }
+    }
 }
 
 
@@ -58,7 +88,6 @@ function addAIAnswer(chatBox, answerText, sourceText) {
 // ==========================================
 
 function showPage(pageId) {
-
     document.querySelectorAll(".page").forEach(page => {
         page.classList.remove("active");
     });
@@ -72,11 +101,115 @@ function showPage(pageId) {
 
 
 // ==========================================
+// LOAD UPLOADED DOCUMENTS
+// ==========================================
+
+async function loadDocuments() {
+    const documentList = document.getElementById("documentList");
+
+    if (!documentList) return;
+
+    documentList.innerHTML = "<p>Loading your documents...</p>";
+
+    try {
+        const response = await fetch("/documents");
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Could not load documents.");
+        }
+
+        documentList.innerHTML = "";
+
+        if (!data.documents || data.documents.length === 0) {
+            documentList.textContent =
+                "You have not uploaded any PDFs yet.";
+            return;
+        }
+
+        data.documents.forEach(doc => {
+            const card = document.createElement("div");
+            card.className = "document-card";
+
+            const details = document.createElement("div");
+            details.className = "document-details";
+
+            const name = document.createElement("strong");
+            name.textContent = "📄 " + doc.filename;
+
+            const meta = document.createElement("small");
+
+            const date = doc.uploaded_at
+                ? new Date(doc.uploaded_at).toLocaleString()
+                : "Date unavailable";
+
+            meta.textContent =
+                `${doc.chunks} text sections · Uploaded ${date}`;
+
+            const removeButton = document.createElement("button");
+            removeButton.type = "button";
+            removeButton.className = "delete-document-button";
+            removeButton.textContent = "🗑️ Delete";
+
+            removeButton.addEventListener("click", () => {
+                deleteDocument(doc.id, doc.filename);
+            });
+
+            details.append(name, meta);
+            card.append(details, removeButton);
+
+            documentList.appendChild(card);
+        });
+
+    } catch (error) {
+        documentList.textContent =
+            "Could not load documents: " + error.message;
+    }
+}
+
+
+// ==========================================
+// DELETE UPLOADED DOCUMENT
+// ==========================================
+
+async function deleteDocument(documentId, filename) {
+    if (!confirm(
+        `Are you sure you want to delete "${filename}"?`
+    )) {
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/documents/${encodeURIComponent(documentId)}`,
+            { method: "DELETE" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Could not delete PDF.");
+        }
+
+        await loadDocuments();
+
+        const status = document.getElementById("uploadStatus");
+
+        if (status) {
+            status.textContent = `"${filename}" was deleted.`;
+        }
+
+    } catch (error) {
+        alert("Delete failed: " + error.message);
+    }
+}
+
+
+// ==========================================
 // PDF UPLOAD
 // ==========================================
 
 async function uploadPDF() {
-
     const input = document.getElementById("pdfFile");
     const status = document.getElementById("uploadStatus");
     const documentList = document.getElementById("documentList");
@@ -95,7 +228,6 @@ async function uploadPDF() {
     status.textContent = "Processing your documents...";
 
     try {
-
         const response = await fetch("/upload", {
             method: "POST",
             body: formData
@@ -108,25 +240,21 @@ async function uploadPDF() {
         }
 
         data.uploaded.forEach(file => {
-
-            const item = document.createElement("p");
-
-            item.textContent = file.error
-                ? `❌ ${file.filename}: ${file.error}`
-                : `✅ ${file.filename} (${file.chunks} chunks)`;
-
-            documentList.appendChild(item);
-
+            if (file.error) {
+                const item = document.createElement("p");
+                item.textContent =
+                    `❌ ${file.filename}: ${file.error}`;
+                documentList.appendChild(item);
+            }
         });
 
-        status.textContent = "Document processing completed!";
+        await loadDocuments();
 
+        status.textContent = "Document processing completed!";
         input.value = "";
 
     } catch (error) {
-
         status.textContent = "Upload error: " + error.message;
-
     }
 }
 
@@ -136,7 +264,6 @@ async function uploadPDF() {
 // ==========================================
 
 async function askAI() {
-
     const questionInput = document.getElementById("question");
     const chatBox = document.getElementById("chatBox");
     const status = document.getElementById("aiStatus");
@@ -154,28 +281,18 @@ async function askAI() {
     userMessage.textContent = "You: " + question;
 
     chatBox.appendChild(userMessage);
-
     questionInput.value = "";
 
-    status.textContent =
-        "Searching documents and generating answer...";
-
+    status.textContent = "Searching documents and generating answer...";
     askButton.disabled = true;
 
     try {
-
         const response = await fetch("/ask", {
-
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
-            body: JSON.stringify({
-                question: question
-            })
-
+            body: JSON.stringify({ question })
         });
 
         const data = await response.json();
@@ -185,46 +302,30 @@ async function askAI() {
         }
 
         if (!data.answer || !data.answer.trim()) {
-            throw new Error(
-                "Groq returned an empty answer. Check the Flask terminal."
-            );
+            throw new Error("AI returned an empty answer.");
         }
 
         let sourceText = "No source references available.";
 
-        if (
-            data.source_details &&
-            data.source_details.length > 0
-        ) {
-
+        if (data.source_details && data.source_details.length > 0) {
             sourceText = "Sources: " +
                 data.source_details.map(source =>
                     `${source.filename} (PDF page ${source.page})`
                 ).join(", ");
 
-        } else if (
-            data.sources &&
-            data.sources.length > 0
-        ) {
-
+        } else if (data.sources && data.sources.length > 0) {
             sourceText = "Sources: " + data.sources.join(", ");
-
         }
 
         addAIAnswer(chatBox, data.answer, sourceText);
-
         status.textContent = "";
 
     } catch (error) {
-
         status.textContent = "Error: " + error.message;
 
     } finally {
-
         askButton.disabled = false;
-
         chatBox.scrollTop = chatBox.scrollHeight;
-
     }
 }
 
@@ -235,9 +336,7 @@ async function askAI() {
 
 let youtubeVideoLoaded = false;
 
-
 async function loadYouTube() {
-
     const urlInput = document.getElementById("youtubeUrl");
     const status = document.getElementById("youtubeStatus");
     const info = document.getElementById("youtubeInfo");
@@ -253,43 +352,30 @@ async function loadYouTube() {
     }
 
     youtubeVideoLoaded = false;
-
     askButton.disabled = true;
 
     info.textContent = "";
     chatBox.innerHTML = "";
 
-    status.textContent =
-        "Processing video transcript. This may take a moment...";
-
+    status.textContent = "Processing video transcript...";
     loadButton.disabled = true;
 
     try {
-
         const response = await fetch("/youtube/load", {
-
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
-            body: JSON.stringify({
-                url: url
-            })
-
+            body: JSON.stringify({ url })
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-            throw new Error(
-                data.error || "Could not process YouTube video."
-            );
+            throw new Error(data.error || "Could not process YouTube video.");
         }
 
         youtubeVideoLoaded = true;
-
         askButton.disabled = false;
 
         status.textContent = "✅ Video processed successfully!";
@@ -308,16 +394,11 @@ async function loadYouTube() {
         info.append(videoId, language, chunks);
 
     } catch (error) {
-
         youtubeVideoLoaded = false;
-
-        status.textContent =
-            "YouTube processing error: " + error.message;
+        status.textContent = "YouTube processing error: " + error.message;
 
     } finally {
-
         loadButton.disabled = false;
-
     }
 }
 
@@ -327,18 +408,10 @@ async function loadYouTube() {
 // ==========================================
 
 async function askYouTube() {
-
-    const questionInput =
-        document.getElementById("youtubeQuestion");
-
-    const chatBox =
-        document.getElementById("youtubeChatBox");
-
-    const status =
-        document.getElementById("youtubeStatus");
-
-    const askButton =
-        document.getElementById("youtubeAskButton");
+    const questionInput = document.getElementById("youtubeQuestion");
+    const chatBox = document.getElementById("youtubeChatBox");
+    const status = document.getElementById("youtubeStatus");
+    const askButton = document.getElementById("youtubeAskButton");
 
     const question = questionInput.value.trim();
 
@@ -357,95 +430,68 @@ async function askYouTube() {
     userMessage.textContent = "You: " + question;
 
     chatBox.appendChild(userMessage);
-
     questionInput.value = "";
 
-    status.textContent =
-        "AI is analysing the lecture and preparing your answer...";
-
+    status.textContent = "AI is analysing the lecture...";
     askButton.disabled = true;
 
     try {
-
         const response = await fetch("/youtube/ask", {
-
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
-            body: JSON.stringify({
-                question: question
-            })
-
+            body: JSON.stringify({ question })
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-            throw new Error(
-                data.error || "YouTube AI request failed."
-            );
+            throw new Error(data.error || "YouTube AI request failed.");
         }
 
         if (!data.answer || !data.answer.trim()) {
-            throw new Error(
-                "AI returned an empty answer. Check the Flask terminal."
-            );
+            throw new Error("AI returned an empty answer.");
         }
 
-        // Correctly display the source passage objects.
         let sourceText = "Answer generated using the processed lecture.";
 
         if (data.sources && data.sources.length > 0) {
-
             sourceText = "Transcript sections used: " +
                 data.sources.map(source =>
                     `Passage ${source.passage}`
                 ).join(", ");
-
         }
 
         addAIAnswer(chatBox, data.answer, sourceText);
-
         status.textContent = "";
 
     } catch (error) {
-
-        status.textContent =
-            "YouTube AI error: " + error.message;
+        status.textContent = "YouTube AI error: " + error.message;
 
     } finally {
-
         askButton.disabled = false;
-
         chatBox.scrollTop = chatBox.scrollHeight;
-
     }
 }
 
 
 // ==========================================
-// CLEAR PDF CONVERSATION
+// CLEAR PDF CHAT
 // ==========================================
 
 async function clearPDFChat() {
-
     const chatBox = document.getElementById("chatBox");
     const questionInput = document.getElementById("question");
     const status = document.getElementById("aiStatus");
     const clearButton = document.getElementById("clearPDFButton");
 
-    if (!confirm("Are you sure you want to clear your PDF conversation?")) {
-        return;
-    }
+    if (!confirm("Clear your PDF conversation?")) return;
 
     clearButton.disabled = true;
     status.textContent = "Clearing conversation...";
 
     try {
-
         const response = await fetch("/clear/pdf", {
             method: "POST"
         });
@@ -458,41 +504,33 @@ async function clearPDFChat() {
 
         chatBox.innerHTML = "";
         questionInput.value = "";
-
         status.textContent = "PDF conversation cleared successfully!";
 
     } catch (error) {
-
         status.textContent = "Error: " + error.message;
 
     } finally {
-
         clearButton.disabled = false;
-
     }
 }
 
 
 // ==========================================
-// CLEAR YOUTUBE CONVERSATION
+// CLEAR YOUTUBE CHAT
 // ==========================================
 
 async function clearYouTubeChat() {
-
     const chatBox = document.getElementById("youtubeChatBox");
     const questionInput = document.getElementById("youtubeQuestion");
     const status = document.getElementById("youtubeStatus");
     const clearButton = document.getElementById("clearYouTubeButton");
 
-    if (!confirm("Are you sure you want to clear your YouTube conversation?")) {
-        return;
-    }
+    if (!confirm("Clear your YouTube conversation?")) return;
 
     clearButton.disabled = true;
     status.textContent = "Clearing conversation...";
 
     try {
-
         const response = await fetch("/clear/youtube", {
             method: "POST"
         });
@@ -505,16 +543,23 @@ async function clearYouTubeChat() {
 
         chatBox.innerHTML = "";
         questionInput.value = "";
-
         status.textContent = "YouTube conversation cleared successfully!";
 
     } catch (error) {
-
         status.textContent = "Error: " + error.message;
 
     } finally {
-
         clearButton.disabled = false;
-
     }
 }
+
+
+// ==========================================
+// INITIALIZE PAGE
+// ==========================================
+
+document.addEventListener("DOMContentLoaded", () => {
+    restoreChatHistory("pdf", "chatBox", "aiStatus");
+    restoreChatHistory("youtube", "youtubeChatBox", "youtubeStatus");
+    loadDocuments();
+});

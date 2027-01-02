@@ -20,6 +20,15 @@ from rag import create_document_store
 from youtube_handler import get_transcript
 from youtube_store import YouTubeStore
 from auth_backend import auth_bp
+from bson import ObjectId
+from datetime import datetime, timezone
+from mongodb_client import documents_collection
+
+from chat_history import (
+    get_history as mongo_get_history,
+    save_history as mongo_save_history,
+    clear_history as mongo_clear_history
+)
 
 
 # ==========================================
@@ -132,20 +141,20 @@ def dashboard():
 
 
 # ==========================================
-# CONVERSATION MEMORY
+# MONGODB-BACKED CONVERSATION MEMORY
 # ==========================================
 
 def get_history(key):
-    return session.get(key, [])
+    return mongo_get_history(get_student_id(), key)
 
 
 def save_history(key, history):
-    session[key] = history[-MAX_HISTORY:]
-    session.modified = True
+    # MongoDB stores only the newest question/answer pair.
+    # The full history is loaded from MongoDB before each AI request.
+    mongo_save_history(get_student_id(), key, history)
 
 
 def build_history_messages(history):
-
     messages = []
 
     for item in history:
@@ -153,7 +162,6 @@ def build_history_messages(history):
             "role": "user",
             "content": item["question"]
         })
-
         messages.append({
             "role": "assistant",
             "content": item["answer"]
@@ -163,8 +171,23 @@ def build_history_messages(history):
 
 
 def clear_history(key):
-    session.pop(key, None)
-    session.modified = True
+    mongo_clear_history(get_student_id(), key)
+
+
+@app.route("/history/<chat_type>", methods=["GET"])
+@login_required
+def load_chat_history(chat_type):
+    history_keys = {
+        "pdf": "pdf_history",
+        "youtube": "youtube_history"
+    }
+
+    history_key = history_keys.get(chat_type)
+    if not history_key:
+        return jsonify({"error": "Unknown chat type."}), 400
+
+    history = get_history(history_key)
+    return jsonify({"history": history})
 
 
 # ==========================================
@@ -186,49 +209,91 @@ def home():
 def upload_file():
 
     files = request.files.getlist("files")
-
     if not files:
-        return jsonify({
-            "error": "Select at least one PDF."
-        }), 400
+        return jsonify({"error": "Select at least one PDF."}), 400
 
     uploaded = []
     store = get_pdf_store()
+    user_id = get_student_id()
 
     for file in files:
-
         if not file.filename:
             continue
-
         if not file.filename.lower().endswith(".pdf"):
-            uploaded.append({
-                "filename": file.filename,
-                "error": "Only PDF files are accepted."
-            })
+            uploaded.append({"filename": file.filename, "error": "Only PDF files are accepted."})
             continue
 
         try:
             pdf_data = file.read()
+            document = {
+                "user_id": user_id,
+                "filename": file.filename,
+                "chunks": 0,
+                "uploaded_at": datetime.now(timezone.utc)
+            }
+            result = documents_collection.insert_one(document)
+            document_id = str(result.inserted_id)
 
-            chunk_count = store.add_pdf(
-                pdf_data,
-                file.filename
-            )
+            try:
+                chunk_count = store.add_pdf(pdf_data, file.filename, document_id=document_id)
+                documents_collection.update_one(
+                    {"_id": result.inserted_id, "user_id": user_id},
+                    {"$set": {"chunks": chunk_count}}
+                )
+            except Exception:
+                documents_collection.delete_one({"_id": result.inserted_id, "user_id": user_id})
+                raise
 
             uploaded.append({
+                "id": document_id,
                 "filename": file.filename,
-                "chunks": chunk_count
+                "chunks": chunk_count,
+                "uploaded_at": document["uploaded_at"].isoformat()
             })
-
         except Exception as error:
-            uploaded.append({
-                "filename": file.filename,
-                "error": str(error)
-            })
+            uploaded.append({"filename": file.filename, "error": str(error)})
 
-    return jsonify({
-        "uploaded": uploaded
+    return jsonify({"uploaded": uploaded})
+
+
+@app.route("/documents", methods=["GET"])
+@login_required
+def list_documents():
+    records = documents_collection.find(
+        {"user_id": get_student_id()}
+    ).sort("uploaded_at", -1)
+
+    documents = []
+    for item in records:
+        uploaded_at = item.get("uploaded_at")
+        documents.append({
+            "id": str(item["_id"]),
+            "filename": item.get("filename", "Untitled PDF"),
+            "chunks": item.get("chunks", 0),
+            "uploaded_at": uploaded_at.isoformat() if uploaded_at else None
+        })
+
+    return jsonify({"documents": documents})
+
+
+@app.route("/documents/<document_id>", methods=["DELETE"])
+@login_required
+def delete_document(document_id):
+    if not ObjectId.is_valid(document_id):
+        return jsonify({"error": "Invalid document ID."}), 400
+
+    result = documents_collection.delete_one({
+        "_id": ObjectId(document_id),
+        "user_id": get_student_id()
     })
+    if result.deleted_count == 0:
+        return jsonify({"error": "Document not found."}), 404
+
+    store = student_pdf_stores.get(get_student_id())
+    if store:
+        store.remove_pdf(document_id)
+
+    return jsonify({"success": True, "message": "PDF removed from your list and active search index."})
 
 
 # ==========================================
