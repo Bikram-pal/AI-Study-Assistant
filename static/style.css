@@ -222,6 +222,340 @@ textarea {
     font-size: 22px;
 }
 
+/* ==========================================
+   STUDENT ACCOUNT DASHBOARD
+   ========================================== */
+
+body.student-dashboard-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    padding: 28px clamp(20px, 5vw, 72px);
+    background:
+        radial-gradient(circle at 12% 10%, rgba(83, 103, 232, 0.1), transparent 25rem),
+        radial-gradient(circle at 90% 85%, rgba(83, 103, 232, 0.07), transparent 22rem),
+        #f4f6fb;
+    color: #1c273e;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.student-dashboard-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: min(100%, 1080px);
+    margin: 0 auto;
+}
+
+.student-dashboard-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    color: #17213a;
+    text-decoration: none;
+}
+
+.student-dashboard-brand-mark {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #5367e8, #7d8eff);
+    box-shadow: 0 7px 18px rgba(83, 103, 232, 0.25);
+    color: #ffffff;
+    font-size: 19px;
+    font-weight: 800;
+}
+
+.student-dashboard-brand strong,
+.student-dashboard-brand small {
+    display: block;
+}
+
+.student-dashboard-brand strong {
+    font-size: 15px;
+    letter-spacing: -0.02em;
+}
+
+.student-dashboard-brand small {
+    margin-top: 2px;
+    color: #8492a8;
+    font-size: 11px;
+}
+
+.student-account-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid #dcefe5;
+    border-radius: 999px;
+    background: #f3fbf6;
+    color: #26724d;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.student-account-status > span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #35a66a;
+    box-shadow: 0 0 0 3px rgba(53, 166, 106, 0.12);
+}
+
+.student-dashboard-main {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    width: min(100%, 1080px);
+    margin: 0 auto;
+    padding: 48px 0;
+}
+
+.student-account-card {
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid #e0e6f1;
+    border-radius: 22px;
+    background: #ffffff;
+    box-shadow: 0 22px 65px rgba(23, 33, 58, 0.1);
+}
+
+.student-account-hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 250px;
+    overflow: hidden;
+    padding: 48px clamp(24px, 6vw, 64px);
+    background:
+        radial-gradient(circle at 86% 22%, rgba(129, 145, 255, 0.28), transparent 18rem),
+        linear-gradient(120deg, #17213a 0%, #293a69 100%);
+    color: #ffffff;
+}
+
+.student-account-avatar {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: 0 0 70px;
+    place-items: center;
+    width: 70px;
+    height: 70px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-size: 29px;
+    font-weight: 700;
+    backdrop-filter: blur(8px);
+}
+
+.student-account-intro {
+    position: relative;
+    z-index: 1;
+}
+
+.student-account-eyebrow {
+    margin-bottom: 10px;
+    color: #b6c3e8;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+}
+
+.student-account-intro h1 {
+    margin: 0 0 8px;
+    color: #ffffff;
+    font-size: clamp(26px, 4vw, 36px);
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+}
+
+.student-account-intro > p:last-child {
+    color: #d0d9ef;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.student-account-decoration {
+    position: absolute;
+    right: 7%;
+    bottom: -132px;
+    width: 300px;
+    height: 300px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 50%;
+    box-shadow:
+        0 0 0 28px rgba(255, 255, 255, 0.025),
+        0 0 0 58px rgba(255, 255, 255, 0.02);
+}
+
+.student-account-details {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 28px clamp(24px, 6vw, 64px);
+}
+
+.student-account-email {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+}
+
+.student-account-email-icon {
+    display: grid;
+    flex: 0 0 42px;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: #eef1ff;
+    color: #5367e8;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.student-account-email small,
+.student-account-email strong {
+    display: block;
+}
+
+.student-account-email small {
+    margin-bottom: 4px;
+    color: #8492a8;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.student-account-email strong {
+    overflow-wrap: anywhere;
+    color: #273653;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.student-dashboard-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+
+.student-dashboard-primary,
+.student-dashboard-logout {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 17px;
+    border-radius: 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.student-dashboard-primary {
+    background: #5367e8;
+    box-shadow: 0 5px 13px rgba(83, 103, 232, 0.2);
+    color: #ffffff;
+}
+
+.student-dashboard-primary:hover {
+    transform: translateY(-1px);
+    background: #4154d4;
+}
+
+.student-dashboard-primary svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.student-dashboard-logout {
+    border: 1px solid #dce2ef;
+    background: #ffffff;
+    color: #5e6c84;
+}
+
+.student-dashboard-logout:hover {
+    border-color: #efcaca;
+    background: #fff6f6;
+    color: #b83232;
+}
+
+.student-dashboard-logout:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.student-dashboard-status {
+    min-height: 20px;
+    margin-top: 12px;
+    color: #5367e8;
+    font-size: 13px;
+    text-align: center;
+}
+
+.student-dashboard-status:empty {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    body.student-dashboard-body {
+        padding: 18px 14px;
+    }
+
+    .student-dashboard-main {
+        padding: 30px 0;
+    }
+
+    .student-account-hero {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 18px;
+        min-height: auto;
+        padding: 30px 24px;
+    }
+
+    .student-account-avatar {
+        width: 58px;
+        height: 58px;
+        flex-basis: 58px;
+        border-radius: 18px;
+        font-size: 24px;
+    }
+
+    .student-account-details {
+        align-items: stretch;
+        flex-direction: column;
+        padding: 24px;
+    }
+
+    .student-dashboard-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .student-dashboard-primary,
+    .student-dashboard-logout {
+        width: 100%;
+    }
+}
+
 
 /* ==========================================
    AI CHAT BOXES

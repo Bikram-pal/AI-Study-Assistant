@@ -4,28 +4,61 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <title>Student Dashboard | AI Study Assistant</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="student-dashboard-body">
+    <header class="student-dashboard-topbar">
+        <a class="student-dashboard-brand" href="/" aria-label="Study AI home">
+            <span class="student-dashboard-brand-mark" aria-hidden="true">S</span>
+            <span>
+                <strong>Study AI</strong>
+                <small>AI Study Assistant</small>
+            </span>
+        </a>
+        <span class="student-account-status">
+            <span aria-hidden="true"></span>
+            Account active
+        </span>
+    </header>
 
-    <main class="page active">
-        <div class="container">
-            <h1>Welcome, {{ full_name or "Student" }}!</h1>
-
-            <p>You are successfully logged in.</p>
-            <p>Email: {{ email }}</p>
-
-            <div class="dashboard-actions">
-                <a href="/">Open Study Assistant</a>
-
-                <button id="logoutButton" type="button">
-                    Log out
-                </button>
+    <main class="student-dashboard-main">
+        <section class="student-account-card" aria-labelledby="studentWelcome">
+            <div class="student-account-hero">
+                <div class="student-account-avatar" aria-hidden="true">
+                    {{ (full_name or "S")[0]|upper }}
+                </div>
+                <div class="student-account-intro">
+                    <p class="student-account-eyebrow">STUDENT ACCOUNT</p>
+                    <h1 id="studentWelcome">Welcome, {{ full_name or "Student" }}!</h1>
+                    <p>You’re signed in and ready to continue learning.</p>
+                </div>
+                <div class="student-account-decoration" aria-hidden="true"></div>
             </div>
 
-            <p id="logoutStatus" role="status"></p>
-        </div>
+            <div class="student-account-details">
+                <div class="student-account-email">
+                    <span class="student-account-email-icon" aria-hidden="true">@</span>
+                    <span>
+                        <small>Signed in as</small>
+                        <strong>{{ email or "Email unavailable" }}</strong>
+                    </span>
+                </div>
+                <div class="student-dashboard-actions">
+                    <a class="student-dashboard-primary" href="/">
+                        Open Study Assistant
+                        <svg viewBox="0 0 20 20" aria-hidden="true">
+                            <path d="M4 10h11M10 5l5 5-5 5" />
+                        </svg>
+                    </a>
+                    <button id="logoutButton" class="student-dashboard-logout" type="button">
+                        Log out
+                    </button>
+                </div>
+            </div>
+        </section>
+        <p id="logoutStatus" class="student-dashboard-status" role="status" aria-live="polite"></p>
     </main>
 
     <script>
@@ -38,7 +71,10 @@
 
             try {
                 const response = await fetch("/logout", {
-                    method: "POST"
+                    method: "POST",
+                    headers: {
+                        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content
+                    }
                 });
 
                 const data = await response.json();
