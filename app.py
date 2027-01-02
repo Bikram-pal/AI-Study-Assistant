@@ -4,6 +4,7 @@ import re
 from functools import wraps
 from pathlib import Path
 from werkzeug.utils import secure_filename
+import hashlib
 
 from flask import (
     Flask,
@@ -50,9 +51,14 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=False,
-    PERMANENT_SESSION_LIFETIME=3600
+    PERMANENT_SESSION_LIFETIME=3600,
+    MAX_CONTENT_LENGTH=26 * 1024 * 1024
 )
-
+@app.errorhandler(413)
+def handle_file_too_large(error):
+    return jsonify({
+        "error": "Upload too large. The maximum allowed file size is 26 MB."
+    }), 413
 app.register_blueprint(auth_bp)
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
@@ -287,7 +293,6 @@ def upload_file():
         return jsonify({"error": "Select at least one PDF."}), 400
 
     uploaded = []
-    store = get_pdf_store()
     user_id = get_student_id()
     student_folder = UPLOAD_FOLDER / user_id
     student_folder.mkdir(parents=True, exist_ok=True)
@@ -305,12 +310,89 @@ def upload_file():
 
         document_id = None
         saved_path = None
+        store = None
 
         try:
             pdf_data = file.read()
+
             if not pdf_data:
                 raise ValueError("The selected PDF is empty.")
 
+            # Verify that the uploaded content has a PDF signature.
+            if b"%PDF-" not in pdf_data[:1024]:
+                raise ValueError(
+                    "Invalid PDF file. Please upload a genuine PDF document."
+                )
+
+            # Generate a fingerprint from the uploaded PDF bytes.
+            file_hash = hashlib.sha256(pdf_data).hexdigest()
+
+            # First check documents that already have a saved hash.
+            existing_document = documents_collection.find_one({
+                "user_id": user_id,
+                "sha256": file_hash
+            })
+
+            # Older uploads may predate SHA-256 duplicate detection.
+            # Backfill their hashes directly from the saved PDF files.
+            # This does not open the PDF or run OCR.
+            if not existing_document:
+                legacy_documents = documents_collection.find({
+                    "user_id": user_id,
+                    "$or": [
+                        {"sha256": {"$exists": False}},
+                        {"sha256": None},
+                        {"sha256": ""}
+                    ]
+                })
+
+                student_folder_resolved = student_folder.resolve()
+
+                for legacy in legacy_documents:
+                    legacy_path_value = legacy.get("file_path")
+                    if not legacy_path_value:
+                        continue
+
+                    try:
+                        legacy_path = Path(legacy_path_value).resolve()
+                        if (
+                            student_folder_resolved not in legacy_path.parents
+                            or not legacy_path.is_file()
+                        ):
+                            continue
+
+                        legacy_hash = hashlib.sha256(
+                            legacy_path.read_bytes()
+                        ).hexdigest()
+
+                        documents_collection.update_one(
+                            {
+                                "_id": legacy["_id"],
+                                "user_id": user_id
+                            },
+                            {"$set": {"sha256": legacy_hash}}
+                        )
+
+                        if legacy_hash == file_hash:
+                            existing_document = legacy
+                            break
+
+                    except (OSError, ValueError) as legacy_error:
+                        print(
+                            "LEGACY PDF HASH ERROR:",
+                            legacy.get("filename", "Unknown PDF"),
+                            type(legacy_error).__name__
+                        )
+
+            if existing_document:
+                uploaded.append({
+                    "filename": file.filename,
+                    "error": "This PDF has already been uploaded."
+                })
+                continue
+
+            # Restore the active search store only for a genuinely new PDF.
+            store = get_pdf_store()
             original_filename = secure_filename(file.filename)
             if not original_filename:
                 original_filename = "document.pdf"
@@ -319,6 +401,7 @@ def upload_file():
             document = {
                 "user_id": user_id,
                 "filename": original_filename,
+                "sha256": file_hash,
                 "chunks": 0,
                 "uploaded_at": datetime.now(timezone.utc)
             }
@@ -360,7 +443,7 @@ def upload_file():
                 })
 
             # Remove any chunks that may have been added before an error.
-            if document_id:
+            if document_id and store is not None:
                 store.remove_pdf(document_id)
 
             uploaded.append({
