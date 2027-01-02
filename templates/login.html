@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <title>Sign In | Study AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -45,6 +46,9 @@
         </div>
       </div>
 
+      <div class="auth-forgot-link">
+        <a href="/forgot-password">Forgot password?</a>
+      </div>
       <button type="submit" id="loginButton" class="auth-submit-btn">Sign in</button>
     </form>
 

@@ -444,12 +444,7 @@ def login():
 
         users_collection.update_one(
             {"_id": user["_id"]},
-            {
-                "$set": {
-                    "last_seen": _now(),
-                    "auth_version": user.get("auth_version", 0),
-                }
-            },
+            {"$set": {"last_seen": _now()}},
         )
         return jsonify({"success": True, "redirect": "/dashboard"})
     except Exception as error:
