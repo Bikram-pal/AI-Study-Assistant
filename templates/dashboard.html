@@ -1,0 +1,60 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Dashboard | AI Study Assistant</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <main class="page active">
+        <div class="container">
+            <h1>Welcome, {{ full_name or "Student" }}!</h1>
+
+            <p>You are successfully logged in.</p>
+            <p>Email: {{ email }}</p>
+
+            <div class="dashboard-actions">
+                <a href="/">Open Study Assistant</a>
+
+                <button id="logoutButton" type="button">
+                    Log out
+                </button>
+            </div>
+
+            <p id="logoutStatus" role="status"></p>
+        </div>
+    </main>
+
+    <script>
+        document.getElementById("logoutButton").addEventListener("click", async function () {
+            const button = this;
+            const status = document.getElementById("logoutStatus");
+
+            button.disabled = true;
+            status.textContent = "Logging out...";
+
+            try {
+                const response = await fetch("/logout", {
+                    method: "POST"
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || "Logout failed.");
+                }
+
+                window.location.href = data.redirect || "/login";
+
+            } catch (error) {
+                status.textContent = error.message;
+                button.disabled = false;
+            }
+        });
+    </script>
+
+</body>
+</html>

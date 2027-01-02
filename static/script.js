@@ -45,6 +45,63 @@ function addAIAnswer(chatBox, answerText, sourceText) {
 
 
 // ==========================================
+// CHECK WHETHER PDF SOURCES SHOULD BE SHOWN
+// ==========================================
+
+function shouldShowPDFSources(answerText, data) {
+    // Prefer an explicit backend decision if one is provided.
+    if (typeof data.source_used === "boolean") {
+        return data.source_used;
+    }
+
+    if (typeof data.grounded === "boolean") {
+        return data.grounded;
+    }
+
+    const answer = answerText.toLowerCase();
+
+    // Do not display retrieved PDF passages as sources when
+    // the AI explicitly says it answered from general knowledge.
+    const generalKnowledgeIndicators = [
+        "general knowledge",
+        "not from your pdf",
+        "not from the pdf",
+        "not supported by your pdf",
+        "not supported by the pdf",
+        "your pdf does not contain",
+        "the pdf does not contain",
+        "the retrieved passages do not",
+        "retrieved passages are not relevant",
+        "these passages are not relevant",
+        "cannot cite these pages",
+        "can't cite these pages",
+        "cannot be verified from the pdf",
+        "not found in the uploaded document",
+        "not found in your uploaded document",
+        "not sourced from your pdf",
+        "not from your pdfs",
+        "not from the pdfs",
+        "not from the retrieved study material",
+        "not drawn from your pdf",
+        "not drawn from the pdf",
+        "not contained in your pdf",
+        "not contained in the pdf",
+        "not in the supplied pdf",
+        "not in the supplied pdfs",
+        "not from the PDFs you supplied",
+        "not from the pdfs you supplied",
+        "not sourced from the supplied pdfs",
+        "not sourced from supplied pdfs",
+        "cannot cite any dbms-specific content"
+
+    ];
+    return !generalKnowledgeIndicators.some(
+        phrase => answer.includes(phrase)
+    );
+}
+
+
+// ==========================================
 // RESTORE CHAT HISTORY
 // ==========================================
 
@@ -305,16 +362,20 @@ async function askAI() {
             throw new Error("AI returned an empty answer.");
         }
 
-        let sourceText = "No source references available.";
+        let sourceText = null;
 
-        if (data.source_details && data.source_details.length > 0) {
-            sourceText = "Sources: " +
-                data.source_details.map(source =>
-                    `${source.filename} (PDF page ${source.page})`
-                ).join(", ");
+        const showSources = shouldShowPDFSources(data.answer, data);
 
-        } else if (data.sources && data.sources.length > 0) {
-            sourceText = "Sources: " + data.sources.join(", ");
+        if (showSources) {
+            if (data.source_details && data.source_details.length > 0) {
+                sourceText = "Retrieved PDF passages: " +
+                    data.source_details.map(source =>
+                        `${source.filename} (PDF page ${source.page})`
+                    ).join(", ");
+
+            } else if (data.sources && data.sources.length > 0) {
+                sourceText = "Sources: " + data.sources.join(", ");
+            }
         }
 
         addAIAnswer(chatBox, data.answer, sourceText);

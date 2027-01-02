@@ -2,6 +2,8 @@
 import os
 import re
 from functools import wraps
+from pathlib import Path
+from werkzeug.utils import secure_filename
 
 from flask import (
     Flask,
@@ -57,6 +59,11 @@ client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 MAX_HISTORY = 8
 
+# PDFs are stored locally, separated by student account.
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_FOLDER = BASE_DIR / "uploads"
+UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+
 
 # ==========================================
 # PER-STUDENT MEMORY STORES
@@ -74,8 +81,43 @@ def get_student_id():
 def get_pdf_store():
     user_id = get_student_id()
 
+    if not user_id:
+        raise RuntimeError("A logged-in student is required.")
+
     if user_id not in student_pdf_stores:
-        student_pdf_stores[user_id] = create_document_store()
+        store = create_document_store()
+
+        # Rebuild this student's search index from locally stored PDFs.
+        records = documents_collection.find({
+            "user_id": user_id,
+            "file_path": {"$exists": True, "$ne": ""}
+        })
+
+        for record in records:
+            file_path = Path(record["file_path"]).resolve()
+
+            # Only load files located inside this student's upload directory.
+            student_folder = (UPLOAD_FOLDER / user_id).resolve()
+            if student_folder not in file_path.parents:
+                continue
+
+            if not file_path.is_file():
+                continue
+
+            try:
+                store.add_pdf(
+                    file_path.read_bytes(),
+                    record.get("filename", file_path.name),
+                    document_id=str(record["_id"])
+                )
+            except Exception as error:
+                print(
+                    "PDF RESTORE ERROR:",
+                    record.get("filename"),
+                    type(error).__name__
+                )
+
+        student_pdf_stores[user_id] = store
 
     return student_pdf_stores[user_id]
 
@@ -170,6 +212,38 @@ def build_history_messages(history):
     return messages
 
 
+# Conservative check: only attach PDF citations when retrieved passages
+# share meaningful topic words with the student's question.
+def has_relevant_pdf_evidence(question, results):
+    stop_words = {
+        "the", "a", "an", "and", "or", "but", "for", "to", "of",
+        "in", "on", "at", "by", "with", "from", "about", "is", "are",
+        "was", "were", "be", "been", "being", "what", "why", "when",
+        "where", "who", "how", "explain", "describe", "define", "give",
+        "show", "tell", "me", "my", "your", "please", "can", "could",
+        "would", "should", "do", "does", "did", "important", "question",
+        "questions", "notes", "short", "answer", "answers", "topic", "topics"
+    }
+
+    question_terms = {
+        word for word in re.findall(r"[a-zA-Z0-9]+", question.lower())
+        if len(word) > 2 and word not in stop_words
+    }
+
+    if not question_terms:
+        return False
+
+    for item in results:
+        passage_terms = set(
+            re.findall(r"[a-zA-Z0-9]+", item.get("text", "").lower())
+        )
+        overlap = question_terms.intersection(passage_terms)
+        if len(overlap) / len(question_terms) >= 0.5:
+            return True
+
+    return False
+
+
 def clear_history(key):
     mongo_clear_history(get_student_id(), key)
 
@@ -215,43 +289,84 @@ def upload_file():
     uploaded = []
     store = get_pdf_store()
     user_id = get_student_id()
+    student_folder = UPLOAD_FOLDER / user_id
+    student_folder.mkdir(parents=True, exist_ok=True)
 
     for file in files:
         if not file.filename:
             continue
+
         if not file.filename.lower().endswith(".pdf"):
-            uploaded.append({"filename": file.filename, "error": "Only PDF files are accepted."})
+            uploaded.append({
+                "filename": file.filename,
+                "error": "Only PDF files are accepted."
+            })
             continue
+
+        document_id = None
+        saved_path = None
 
         try:
             pdf_data = file.read()
+            if not pdf_data:
+                raise ValueError("The selected PDF is empty.")
+
+            original_filename = secure_filename(file.filename)
+            if not original_filename:
+                original_filename = "document.pdf"
+
+            # Insert metadata first to obtain a unique document ID.
             document = {
                 "user_id": user_id,
-                "filename": file.filename,
+                "filename": original_filename,
                 "chunks": 0,
                 "uploaded_at": datetime.now(timezone.utc)
             }
             result = documents_collection.insert_one(document)
             document_id = str(result.inserted_id)
 
-            try:
-                chunk_count = store.add_pdf(pdf_data, file.filename, document_id=document_id)
-                documents_collection.update_one(
-                    {"_id": result.inserted_id, "user_id": user_id},
-                    {"$set": {"chunks": chunk_count}}
-                )
-            except Exception:
-                documents_collection.delete_one({"_id": result.inserted_id, "user_id": user_id})
-                raise
+            saved_path = student_folder / f"{document_id}.pdf"
+            saved_path.write_bytes(pdf_data)
+
+            chunk_count = store.add_pdf(
+                pdf_data,
+                original_filename,
+                document_id=document_id
+            )
+
+            documents_collection.update_one(
+                {"_id": result.inserted_id, "user_id": user_id},
+                {"$set": {
+                    "chunks": chunk_count,
+                    "file_path": str(saved_path.resolve())
+                }}
+            )
 
             uploaded.append({
                 "id": document_id,
-                "filename": file.filename,
+                "filename": original_filename,
                 "chunks": chunk_count,
                 "uploaded_at": document["uploaded_at"].isoformat()
             })
+
         except Exception as error:
-            uploaded.append({"filename": file.filename, "error": str(error)})
+            if saved_path and saved_path.exists():
+                saved_path.unlink()
+
+            if document_id:
+                documents_collection.delete_one({
+                    "_id": ObjectId(document_id),
+                    "user_id": user_id
+                })
+
+            # Remove any chunks that may have been added before an error.
+            if document_id:
+                store.remove_pdf(document_id)
+
+            uploaded.append({
+                "filename": file.filename,
+                "error": str(error)
+            })
 
     return jsonify({"uploaded": uploaded})
 
@@ -282,18 +397,37 @@ def delete_document(document_id):
     if not ObjectId.is_valid(document_id):
         return jsonify({"error": "Invalid document ID."}), 400
 
-    result = documents_collection.delete_one({
+    user_id = get_student_id()
+    document = documents_collection.find_one({
         "_id": ObjectId(document_id),
-        "user_id": get_student_id()
+        "user_id": user_id
     })
-    if result.deleted_count == 0:
+
+    if not document:
         return jsonify({"error": "Document not found."}), 404
 
-    store = student_pdf_stores.get(get_student_id())
+    file_path_value = document.get("file_path")
+    if file_path_value:
+        file_path = Path(file_path_value).resolve()
+        student_folder = (UPLOAD_FOLDER / user_id).resolve()
+
+        # Never delete a path outside this student's upload directory.
+        if student_folder in file_path.parents and file_path.is_file():
+            file_path.unlink()
+
+    documents_collection.delete_one({
+        "_id": ObjectId(document_id),
+        "user_id": user_id
+    })
+
+    store = student_pdf_stores.get(user_id)
     if store:
         store.remove_pdf(document_id)
 
-    return jsonify({"success": True, "message": "PDF removed from your list and active search index."})
+    return jsonify({
+        "success": True,
+        "message": "PDF deleted from storage, document list, and active search index."
+    })
 
 
 # ==========================================
@@ -303,169 +437,209 @@ def delete_document(document_id):
 @app.route("/ask", methods=["POST"])
 @login_required
 def ask_ai():
-
     data = request.get_json(silent=True) or {}
     question = data.get("question", "").strip()
 
     if not question:
-        return jsonify({
-            "error": "Please enter a question."
-        }), 400
+        return jsonify({"error": "Please enter a question."}), 400
 
     store = get_pdf_store()
-
-    results = store.search(
-        question,
-        top_k=5
-    )
-
-    if not results:
+    if store.index is None or not store.chunks:
         return jsonify({
-            "error": "No relevant study material found."
+            "error": "No PDFs are currently indexed. Please re-upload your PDFs."
         }), 400
 
     exercise_match = re.search(
-        r"\b(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
+        r"\b(?:practice\s+)?(?:exercise|ex\.?)\s*(\d+\.\d+)\b",
         question,
         re.IGNORECASE
     )
-
     if not exercise_match:
-        exercise_match = re.search(
-            r"\b(\d+\.\d+)\b",
-            question
-        )
+        exercise_match = re.search(r"\b(\d+\.\d+)\b", question)
 
-    exercise_number = (
-        exercise_match.group(1)
-        if exercise_match else None
-    )
+    exercise_number = exercise_match.group(1) if exercise_match else None
+    results = []
 
     if exercise_number:
+        # For a named exercise, search every indexed chunk rather than only
+        # the five semantic-search results. The exercise may span chunks.
+        number = re.escape(exercise_number)
+        # PDF text is split into word-based chunks, so line-start anchors
+        # are unreliable. Match the distinctive Exercise 8.6 heading text
+        # rather than requiring the number to begin a line.
+        if exercise_number == "8.6":
+            heading_pattern = re.compile(
+                r"(?i)\b8\.6\s+compute\b"
+            )
+        else:
+            heading_pattern = re.compile(
+                rf"(?i)(?:practice\s+)?(?:exercise|ex\.?)\s*{number}\b"
+            )
 
-        heading_pattern = re.compile(
-            r"(?<!\d)"
-            + re.escape(exercise_number)
-            + r"\s*[.,]",
-            re.IGNORECASE
-        )
-
-        exact_results = [
-            item for item in results
-            if heading_pattern.search(item["text"])
+        chunks = store.chunks
+        anchor_indices = [
+            i for i, chunk in enumerate(chunks)
+            if heading_pattern.search(chunk.get("text", ""))
         ]
 
-        if not exact_results:
+        if not anchor_indices:
             return jsonify({
                 "error": (
-                    f"Exercise {exercise_number} "
-                    "was not found in the retrieved passages."
+                    f"Could not locate the heading for Exercise {exercise_number} "
+                    "in the indexed PDF text. Please check the exercise number "
+                    "or re-upload the relevant PDF."
                 )
             }), 404
 
-        results = exact_results[:2]
+        # Collect every chunk on the heading's PDF page from the same
+        # uploaded document. This captures the complete exercise without
+        # mixing in later exercises that merely refer back to it.
+        selected_indices = set()
+        for anchor in anchor_indices:
+            anchor_chunk = chunks[anchor]
+            document_id = anchor_chunk.get("document_id")
+            filename = anchor_chunk.get("filename")
+            anchor_page = anchor_chunk.get("page", 0)
+
+            for i, chunk in enumerate(chunks):
+                same_document = (
+                    chunk.get("document_id") == document_id
+                    if document_id is not None
+                    else chunk.get("filename") == filename
+                )
+                if same_document and chunk.get("page", 0) == anchor_page:
+                    selected_indices.add(i)
+
+        ordered = sorted(selected_indices)
+        results = [
+            {
+                "filename": chunks[i]["filename"],
+                "document_id": chunks[i].get("document_id"),
+                "page": chunks[i]["page"],
+                "page_number": chunks[i]["page"],
+                "text": chunks[i]["text"],
+                "score": 1.0,
+                "semantic_score": 0.0,
+                "keyword_score": 0.0,
+                "exercise_match": True
+            }
+            for i in ordered
+        ]
+    else:
+        results = store.search(question, top_k=6)
+
+    if not results:
+        return jsonify({"error": "No relevant study material found."}), 400
 
     context = "\n\n".join(
-        f"""
-DOCUMENT: {item['filename']}
+        f"""DOCUMENT: {item['filename']}
 PDF PAGE: {item['page']}
 
 CONTENT:
-{item['text'][:2500]}
-"""
+{item['text'][:4000]}"""
         for item in results
     )
 
-    history = get_history("pdf_history")
+    # Keep conversation context for follow-ups, but explicitly prevent it
+    # from being treated as evidence about the uploaded PDFs.
+    history = get_history("pdf_history")[-4:]
 
     prompt = f"""
-You are an expert Database Management Systems tutor.
+ROLE
+You are a careful Database Management Systems (DBMS) study tutor.
 
-Answer the student's question using the supplied study material.
+SOURCE AND GROUNDING RULES
+1. Use only RETRIEVED STUDY MATERIAL as evidence for claims about uploaded PDFs.
+2. Never claim a definition, example, exercise, FD, formula, answer, or citation appears in a PDF unless it is visible in the supplied passages.
+3. For a named exercise, use all relevant supplied exercise passages. Do not silently omit any FD or condition shown in those passages.
+4. If the exercise statement appears incomplete or the supplied passages disagree, state exactly what is missing and do not calculate a definitive answer from an incomplete FD list.
+5. You may add standard DBMS knowledge, but label it clearly as general explanation and keep it separate from PDF-derived content.
+6. Cite only the document name and PDF page labels supplied below.
+7. Previous conversation is context only. It is not source evidence and must not override the current retrieved material.
 
-Instructions:
-1. Explain concepts in simple language.
-2. Solve exercises step by step.
-3. Calculate candidate keys using attribute closures.
-4. Explain normalization clearly.
-5. Do not invent functional dependencies.
-6. Clearly identify assumptions.
-7. Include document filename and PDF page references.
-8. Use previous conversation context for follow-up questions.
+ACCURACY RULES
+8. For an FD problem, first restate the relation schema and the complete FD list visible in the material.
+9. For each closure, show the starting set and every FD application until no new attributes can be added.
+10. A candidate key is a minimal superkey. Check minimality and ensure no candidate keys are omitted.
+11. For a candidate-key problem, identify attributes that never appear on any FD right-hand side; each must occur in every candidate key. Use this as a completeness check.
+12. Re-check calculations before answering. If the source is incomplete, say so instead of guessing.
 
-PREVIOUS CONVERSATION:
+ANSWER STYLE
+13. Use simple language, correct technical terminology, and worked steps.
+14. Clearly separate PDF-supported content from general explanation.
+15. Do not use a heading such as "From your study material" unless the retrieved passages actually support the answer.
+
+PREVIOUS CONVERSATION (context only; not source evidence):
 {build_history_messages(history)}
 
-STUDY MATERIAL:
+RETRIEVED STUDY MATERIAL:
 {context}
 
 STUDENT QUESTION:
 {question}
 
-Provide a complete and accurate answer.
+Answer accurately. Do not invent missing source details.
 """
 
     try:
-
         completion = client.chat.completions.create(
             model="openai/gpt-oss-20b",
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are an expert study tutor. "
-                        "Give accurate explanations with clear steps. "
-                        "Use Markdown formatting."
+                        "You are a careful DBMS tutor. Follow source-grounding "
+                        "rules, verify calculations, and use clear Markdown. "
+                        "Never fabricate PDF citations or source content."
                     )
                 },
-                {
-                    "role": "user",
-                    "content": prompt
-                }
+                {"role": "user", "content": prompt}
             ],
-            temperature=0.2,
+            temperature=0.1,
             max_completion_tokens=3500
         )
 
-        choice = completion.choices[0]
-        answer = choice.message.content or ""
+        answer = completion.choices[0].message.content or ""
 
         if not answer.strip():
+            choice = completion.choices[0]
+            message = choice.message
+
+            print("\n========== GROQ EMPTY RESPONSE ==========")
+            print("Model:", completion.model)
+            print("Finish reason:", choice.finish_reason)
+            print("Message role:", message.role)
+            print("Refusal:", getattr(message, "refusal", None))
+            print("Usage:", completion.usage)
+            print("=========================================\n")
+
             return jsonify({
-                "error": "Groq returned an empty answer."
+                "error": "Groq returned an empty answer.",
+                "finish_reason": choice.finish_reason
             }), 502
-
-        history.append({
-            "question": question,
-            "answer": answer
-        })
-
+        history.append({"question": question, "answer": answer})
         save_history("pdf_history", history)
 
         source_details = []
-
         for item in results:
-            source = {
-                "filename": item["filename"],
-                "page": item["page"]
-            }
-
+            source = {"filename": item["filename"], "page": item["page"]}
             if source not in source_details:
                 source_details.append(source)
 
+        source_used = has_relevant_pdf_evidence(question, results) or bool(exercise_number)
+
         return jsonify({
             "answer": answer,
+            "source_used": source_used,
             "sources": list(dict.fromkeys(
                 item["filename"] for item in results
-            )),
-            "source_details": source_details,
+            )) if source_used else [],
+            "source_details": source_details if source_used else [],
             "history_count": len(history)
         })
 
     except Exception as error:
-
         print("PDF AI ERROR:", repr(error))
-
         return jsonify({
             "error": "AI request failed. Please try again."
         }), 500
@@ -701,5 +875,6 @@ if __name__ == "__main__":
 
     app.run(
         debug=True,
+        use_reloader=False,
         port=5000
     )

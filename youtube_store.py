@@ -2,44 +2,23 @@
 import faiss
 import numpy as np
 
-from sentence_transformers import SentenceTransformer
+from rag import embedding_model
 
 
 class YouTubeStore:
 
     def __init__(self):
-
-        print("Initializing YouTube learning engine...")
-
-        # Reuse the same embedding model as the PDF engine.
-        self.model = None
-
+        self.model = embedding_model
         self.chunks = []
         self.index = None
 
-        print("YouTube learning engine ready!")
-
-    def load_model(self):
-
-        if self.model is None:
-
-            print("Loading YouTube embedding model...")
-
-            self.model = SentenceTransformer(
-                "sentence-transformers/all-MiniLM-L6-v2"
-            )
-
     def split_text(self, text, chunk_size=180, overlap=30):
-
         words = text.split()
         chunks = []
-
         start = 0
 
         while start < len(words):
-
             end = start + chunk_size
-
             chunk = " ".join(words[start:end])
 
             if chunk.strip():
@@ -50,9 +29,6 @@ class YouTubeStore:
         return chunks
 
     def add_transcript(self, transcript, video_id):
-
-        self.load_model()
-
         if not transcript.strip():
             raise ValueError("Transcript is empty.")
 
@@ -65,28 +41,20 @@ class YouTubeStore:
             show_progress_bar=False
         )
 
-        embeddings = np.asarray(
-            embeddings,
-            dtype="float32"
-        )
+        embeddings = np.asarray(embeddings, dtype="float32")
 
-        # Remove an older copy of the same video.
         self.chunks = [
             item for item in self.chunks
             if item["video_id"] != video_id
         ]
 
         for chunk in chunks:
-
             self.chunks.append({
                 "video_id": video_id,
                 "text": chunk
             })
 
-        # Rebuild the index to avoid duplicate or outdated vectors.
-        all_texts = [
-            item["text"] for item in self.chunks
-        ]
+        all_texts = [item["text"] for item in self.chunks]
 
         all_embeddings = self.model.encode(
             all_texts,
@@ -109,11 +77,8 @@ class YouTubeStore:
         return len(chunks)
 
     def search(self, question, top_k=4):
-
         if self.index is None or not self.chunks:
             return []
-
-        self.load_model()
 
         query_embedding = self.model.encode(
             [question],
@@ -135,22 +100,14 @@ class YouTubeStore:
 
         results = []
 
-        for score, index in zip(
-            scores[0],
-            indices[0]
-        ):
-
-            if index < 0:
+        for score, chunk_index in zip(scores[0], indices[0]):
+            if chunk_index < 0:
                 continue
 
             results.append({
-                "video_id": self.chunks[index]["video_id"],
-                "text": self.chunks[index]["text"],
+                "video_id": self.chunks[chunk_index]["video_id"],
+                "text": self.chunks[chunk_index]["text"],
                 "score": float(score)
             })
 
         return results
-
-
-# Shared YouTube transcript store.
-youtube_store = YouTubeStore()
