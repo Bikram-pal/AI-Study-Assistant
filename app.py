@@ -40,6 +40,7 @@ from conversations_backend import conversations_bp, register_chat_handler
 from bson import ObjectId
 from datetime import datetime, timezone
 from mongodb_client import (
+    users_collection,
     documents_collection,
     youtube_videos_collection,
     study_folders_collection,
