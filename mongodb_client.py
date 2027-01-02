@@ -24,6 +24,7 @@ client = MongoClient(
 db = client[DATABASE_NAME]
 
 users_collection = db["users"]
+auth_rate_limits_collection = db["auth_rate_limits"]
 documents_collection = db["documents"]
 chat_messages_collection = db["chat_messages"]
 user_activity_collection = db["user_activity"]

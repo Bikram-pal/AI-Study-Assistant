@@ -23,7 +23,7 @@ from groq import Groq
 from rag import create_document_store
 from youtube_handler import get_transcript
 from youtube_store import YouTubeStore
-from auth_backend import auth_bp
+from auth_backend import auth_bp, csrf_token
 from study_workspace import (
     workspace_bp,
     remove_pdf_material_links,
@@ -189,9 +189,30 @@ def login_required(function):
 
             return redirect(url_for("login_page"))
 
+        user = users_collection.find_one(
+            {"_id": ObjectId(get_student_id())},
+            {"email_verified": 1, "auth_version": 1},
+        )
+        if (
+            not user
+            or user.get("email_verified") is False
+            or user.get("auth_version", 0) != session.get("auth_version", 0)
+        ):
+            session.clear()
+            if request.path.startswith("/api/") or request.is_json:
+                return jsonify({
+                    "error": "Your session is no longer valid. Please sign in again."
+                }), 401
+            return redirect(url_for("login_page"))
+
         return function(*args, **kwargs)
 
     return decorated_function
+
+
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": csrf_token()}
 
 
 @app.route("/login")
@@ -210,6 +231,31 @@ def register_page():
         return redirect(url_for("dashboard"))
 
     return render_template("register.html")
+
+
+@app.route("/verify-otp")
+def verify_otp_page():
+    if get_student_id():
+        return redirect(url_for("dashboard"))
+    return render_template(
+        "verify_otp.html",
+        email=session.get("pending_registration_email", ""),
+        purpose="verification",
+    )
+
+
+@app.route("/forgot-password")
+def forgot_password_page():
+    if get_student_id():
+        return redirect(url_for("dashboard"))
+    return render_template("forgot_password.html")
+
+
+@app.route("/reset-password")
+def reset_password_page():
+    if not session.get("password_reset_user_id"):
+        return redirect(url_for("forgot_password_page"))
+    return render_template("reset_password.html")
 
 
 @app.route("/dashboard")
